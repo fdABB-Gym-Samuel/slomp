@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { api, APIError } from '$lib/api';
   import { searchSongs } from '$lib/deezer';
   import { auth } from '$lib/auth.svelte';
   import { room } from '$lib/ws.svelte';
   import type { Room, SongCandidate } from '$lib/types';
   import RoundIntermission from './RoundIntermission.svelte';
+
+  const VOLUME_KEY = 'slomp:volume';
 
   let { roomData }: { roomData: Room } = $props();
 
@@ -27,6 +30,10 @@
   let audio: HTMLAudioElement | null = $state(null);
   let playing = $state(false);
   let playbackSec = $state(0);
+  // Per-player playback volume (0..1). Persisted to localStorage so it sticks
+  // across rounds and reloads, and kept off the round so a new round inherits
+  // the same level rather than resetting to full.
+  let volume = $state(1);
   let srcBracket: number | null = null;
   let rafId: number | null = null;
   let now = $state(Date.now());
@@ -109,6 +116,22 @@
     return 'text-danger';
   }
 
+
+  onMount(() => {
+    const saved = localStorage.getItem(VOLUME_KEY);
+    if (saved !== null) {
+      const v = parseFloat(saved);
+      if (!Number.isNaN(v)) volume = Math.min(1, Math.max(0, v));
+    }
+  });
+
+  $effect(() => {
+    // Keep the <audio> element and localStorage in sync with the slider.
+    // Volume is a property on the element, so it survives the src swaps we do
+    // per-bracket — re-applying here just covers the element (re)mounting.
+    if (audio) audio.volume = volume;
+    localStorage.setItem(VOLUME_KEY, String(volume));
+  });
 
   $effect(() => {
     // When the active round changes, reset local state. (myAttempts lives
@@ -571,6 +594,40 @@
                 </svg>
               {/if}
             </button>
+
+            <div class="flex w-full max-w-xs items-center gap-2 px-2">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                class="h-4 w-4 flex-shrink-0 text-text-muted"
+                aria-hidden="true"
+              >
+                {#if volume === 0}
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                {:else}
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  {#if volume > 0.5}
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                  {/if}
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                {/if}
+              </svg>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                bind:value={volume}
+                class="h-1 flex-1 cursor-pointer accent-accent"
+                aria-label="Volume"
+              />
+            </div>
           {/if}
         </div>
 
