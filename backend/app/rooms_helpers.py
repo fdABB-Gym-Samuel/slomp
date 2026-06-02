@@ -127,6 +127,30 @@ async def remove_player_from_room(
     return False, new_leader
 
 
+async def maybe_fallback_to_lobby(conn: asyncpg.Connection, room_id: UUID) -> bool:
+    """If a `selecting` room has fewer than 2 active (non-spectating) players,
+    drop it back to lobby and reset the picks queue so the next round starts
+    clean. Returns True if the fallback fired. Must run inside a transaction.
+    Caller is responsible for broadcasting `phase_changed` post-commit."""
+    row = await conn.fetchrow(
+        "SELECT status FROM rooms WHERE id = $1 FOR UPDATE", room_id
+    )
+    if row is None or row["status"] != "selecting":
+        return False
+    active = await conn.fetchval(
+        "SELECT count(*) FROM room_players WHERE room_id = $1 AND spectating = FALSE",
+        room_id,
+    )
+    if active >= 2:
+        return False
+    await conn.execute("DELETE FROM room_songs WHERE room_id = $1", room_id)
+    await conn.execute(
+        "UPDATE room_players SET spectating = FALSE WHERE room_id = $1", room_id
+    )
+    await conn.execute("UPDATE rooms SET status = 'lobby' WHERE id = $1", room_id)
+    return True
+
+
 async def _cleanup_empty_room(room_id: UUID) -> None:
     """Reap an empty room. Lobby-phase rooms get the 60s grace window so a
     URL-bar fumble or quick refresh can recover them. Once the game has

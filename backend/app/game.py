@@ -97,7 +97,12 @@ async def start_game(room_key: str) -> None:
 
 async def _start_next_round(room_key: str) -> None:
     """Pop the next song from the queue and start a round. If empty → end game."""
-    game = await state.registry.get_or_create(room_key)
+    # `get` (not `get_or_create`): if the room was reaped during the preceding
+    # intermission (everyone left mid-game), the game is gone and we must not
+    # resurrect it for a now-deleted room.
+    game = await state.registry.get(room_key)
+    if game is None:
+        return
     async with game.lock:
         # The intermission window has lapsed by definition once we're starting
         # the next round, so clear the cached payload to avoid stale-replay on

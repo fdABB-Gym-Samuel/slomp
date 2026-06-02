@@ -11,6 +11,7 @@ from ..rooms_helpers import (
     broadcast_public_room_change,
     build_room_out,
     list_public_rooms_payloads,
+    maybe_fallback_to_lobby,
     remove_player_from_room,
     room_key,
     schedule_empty_room_cleanup,
@@ -32,22 +33,25 @@ def _origin_allowed(websocket: WebSocket) -> bool:
 logger = logging.getLogger("slomp.ws")
 router = APIRouter()
 
-# Time to wait after a WS disconnect before auto-leaving a player from a
-# lobby-phase room. Long enough to absorb the client's ~1.5s reconnect
-# timer and quick tab swaps; short enough that tab-closes and url-changes
-# free the slot promptly.
-LOBBY_DISCONNECT_GRACE_SECONDS = 10.0
+# Time to wait after a WS disconnect before auto-leaving a player. Long
+# enough to absorb the client's ~1.5s reconnect timer and quick tab swaps;
+# short enough that tab-closes and url-changes free the slot promptly. Applies
+# in every phase — a player who's gone for good shouldn't hold their slot, nor
+# keep an otherwise-empty room (even one mid-game) alive.
+DISCONNECT_GRACE_SECONDS = 10.0
 
 
 async def _auto_leave_if_stale(room_id: UUID, user_id: UUID) -> None:
-    """After the grace period, drop the player from the room if they're
-    still disconnected and the room is still in lobby phase. Lobby-only
-    because mid-game leaves would forfeit a player's score and round
-    progress; in those phases we keep stale members and just show them as
-    disconnected."""
+    """After the grace period, drop the player from the room if they're still
+    disconnected — in any phase. A mid-game leave forfeits that player's round
+    progress, but the alternative (keeping ghosts forever) leaves abandoned
+    rooms running indefinitely. When the leave empties the room it's reaped
+    immediately by `schedule_empty_room_cleanup`; a `selecting` room that falls
+    below two active players is bounced back to lobby, mirroring an explicit
+    leave."""
     key = room_key(room_id)
     try:
-        await asyncio.sleep(LOBBY_DISCONNECT_GRACE_SECONDS)
+        await asyncio.sleep(DISCONNECT_GRACE_SECONDS)
     except asyncio.CancelledError:
         return
 
@@ -63,6 +67,7 @@ async def _auto_leave_if_stale(room_id: UUID, user_id: UUID) -> None:
 
     new_leader: UUID | None = None
     now_empty = False
+    fell_back_to_lobby = False
     async with db.pool().acquire() as conn:
         async with conn.transaction():
             room = await conn.fetchrow(
@@ -70,7 +75,7 @@ async def _auto_leave_if_stale(room_id: UUID, user_id: UUID) -> None:
                 "FROM rooms WHERE id = $1",
                 room_id,
             )
-            if room is None or room["status"] != "lobby":
+            if room is None:
                 state.disconnect_deadlines.pop((key, user_id), None)
                 return
             still_member = await conn.fetchval(
@@ -82,6 +87,8 @@ async def _auto_leave_if_stale(room_id: UUID, user_id: UUID) -> None:
                 state.disconnect_deadlines.pop((key, user_id), None)
                 return
             now_empty, new_leader = await remove_player_from_room(conn, room, user_id)
+            if not now_empty:
+                fell_back_to_lobby = await maybe_fallback_to_lobby(conn, room_id)
     state.disconnect_deadlines.pop((key, user_id), None)
 
     if now_empty:
@@ -99,6 +106,11 @@ async def _auto_leave_if_stale(room_id: UUID, user_id: UUID) -> None:
                 "type": "leader_changed",
                 "payload": {"leader_id": str(new_leader)},
             },
+        )
+    if fell_back_to_lobby:
+        await state.hub.broadcast(
+            key,
+            {"type": "phase_changed", "payload": {"status": "lobby"}},
         )
     await broadcast_public_room_change(room_id)
 
@@ -332,15 +344,10 @@ async def room_ws(websocket: WebSocket, room_id: UUID) -> None:
                 room["id"],
                 user_id,
             )
-            current_status = await conn.fetchval(
-                "SELECT status FROM rooms WHERE id = $1", room["id"]
-            )
-        # Only show a kick countdown when the auto-leave will actually
-        # fire — i.e., the room is still in lobby phase.
-        auto_leave_at: float | None = None
-        if current_status == "lobby":
-            auto_leave_at = time.time() + LOBBY_DISCONNECT_GRACE_SECONDS
-            state.disconnect_deadlines[(key, user_id)] = auto_leave_at
+        # The auto-leave fires in every phase now, so always surface the kick
+        # countdown to the rest of the room.
+        auto_leave_at = time.time() + DISCONNECT_GRACE_SECONDS
+        state.disconnect_deadlines[(key, user_id)] = auto_leave_at
         await state.hub.broadcast(
             key,
             {

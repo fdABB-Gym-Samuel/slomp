@@ -35,6 +35,7 @@ from ..rooms_helpers import (
     list_public_rooms_payloads,
     load_room_by_code_or_404,
     load_room_or_404,
+    maybe_fallback_to_lobby,
     remove_player_from_room,
     room_key,
     schedule_empty_room_cleanup,
@@ -103,30 +104,6 @@ async def _establish_identity(
     token, expires_at = await auth.create_session_in_conn(conn, user_id)
     auth.set_session_cookie(response, token, expires_at)
     return user_id
-
-
-async def _maybe_fallback_to_lobby(conn: asyncpg.Connection, room_id: UUID) -> bool:
-    """If a `selecting` room has fewer than 2 active (non-spectating) players,
-    drop it back to lobby and reset the picks queue so the next round starts
-    clean. Returns True if the fallback fired. Must run inside a transaction.
-    Caller is responsible for broadcasting `phase_changed` post-commit."""
-    row = await conn.fetchrow(
-        "SELECT status FROM rooms WHERE id = $1 FOR UPDATE", room_id
-    )
-    if row is None or row["status"] != "selecting":
-        return False
-    active = await conn.fetchval(
-        "SELECT count(*) FROM room_players WHERE room_id = $1 AND spectating = FALSE",
-        room_id,
-    )
-    if active >= 2:
-        return False
-    await conn.execute("DELETE FROM room_songs WHERE room_id = $1", room_id)
-    await conn.execute(
-        "UPDATE room_players SET spectating = FALSE WHERE room_id = $1", room_id
-    )
-    await conn.execute("UPDATE rooms SET status = 'lobby' WHERE id = $1", room_id)
-    return True
 
 
 async def _assert_name_free_in_room(
@@ -356,7 +333,7 @@ async def leave_room(
             room = await load_room_or_404(conn, room_id)
             now_empty, new_leader = await remove_player_from_room(conn, room, user_id)
             if not now_empty:
-                fell_back_to_lobby = await _maybe_fallback_to_lobby(conn, room["id"])
+                fell_back_to_lobby = await maybe_fallback_to_lobby(conn, room["id"])
 
     # The user row was cascade-deleted inside remove_player_from_room, so
     # the session is gone too. Clear the cookie so the browser stops
@@ -792,7 +769,7 @@ async def kick_player(
                 conn, room, target_user_id
             )
             if not now_empty:
-                fell_back_to_lobby = await _maybe_fallback_to_lobby(conn, room["id"])
+                fell_back_to_lobby = await maybe_fallback_to_lobby(conn, room["id"])
 
     await state.hub.broadcast(
         room_key(room),

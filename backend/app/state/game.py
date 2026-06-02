@@ -82,7 +82,13 @@ class GameRegistry:
         return game
 
     async def remove(self, code: str) -> None:
-        self._rooms.pop(code, None)
+        # Cancel the in-flight round watcher so a room reaped mid-game (e.g.
+        # everyone disconnected) doesn't leave a timer running that would later
+        # try to end a round for a deleted room.
+        game = self._rooms.pop(code, None)
+        if game is not None and game.timeout_task is not None:
+            game.timeout_task.cancel()
+            game.timeout_task = None
 
 
 registry = GameRegistry()
