@@ -2,7 +2,9 @@
   import { onDestroy } from 'svelte';
   import { flip } from 'svelte/animate';
   import { fade } from 'svelte/transition';
+  import { volume } from '$lib/volume.svelte';
   import type { ScoreboardEntry } from '$lib/types';
+  import VolumeControl from './VolumeControl.svelte';
 
   let {
     result,
@@ -52,6 +54,12 @@
       // Autoplay blocked (e.g. first interaction not yet); show manual play.
       audioBlocked = true;
     });
+  });
+
+  $effect(() => {
+    // Honor the shared volume the player set during the round, and keep the
+    // preview in sync while the slider moves.
+    if (audio) audio.volume = volume.level;
   });
 
   async function manualPlay() {
@@ -129,6 +137,7 @@
           ▶ Play preview
         </button>
       {/if}
+      <VolumeControl />
     {/if}
 
     {#if !result.is_last_round}
