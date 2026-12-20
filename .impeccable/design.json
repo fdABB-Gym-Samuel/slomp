@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-20T21:30:00Z",
+  "title": "Design System: slomp",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "neutral", "displayName": "Press Ink", "canonical": "#151311", "tonalRamp": ["#151311", "#1d1a17", "#2c2722", "#3b342c", "#5b5145", "#7d7161", "#a59a85", "#e9e4dc"] },
+      "ink-raised": { "role": "neutral", "displayName": "Raised Ink", "canonical": "#1d1a17", "tonalRamp": ["#151311", "#1d1a17", "#2c2722", "#3b342c", "#5b5145", "#7d7161", "#a59a85", "#e9e4dc"] },
+      "rule": { "role": "neutral", "displayName": "Hairline", "canonical": "#3b342c", "tonalRamp": ["#151311", "#1d1a17", "#2c2722", "#3b342c", "#5b5145", "#7d7161", "#a59a85", "#e9e4dc"] },
+      "rule-strong": { "role": "neutral", "displayName": "Control Rule", "canonical": "#5b5145", "tonalRamp": ["#151311", "#1d1a17", "#2c2722", "#3b342c", "#5b5145", "#7d7161", "#a59a85", "#e9e4dc"] },
+      "cream": { "role": "neutral", "displayName": "Label Cream", "canonical": "#f3ead6", "tonalRamp": ["#2a251c", "#4a4238", "#6e6553", "#958a73", "#a59a85", "#c8bea8", "#f3ead6", "#fff8e8"] },
+      "cream-muted": { "role": "neutral", "displayName": "Faded Cream", "canonical": "#c8bea8", "tonalRamp": ["#2a251c", "#4a4238", "#6e6553", "#958a73", "#a59a85", "#c8bea8", "#f3ead6", "#fff8e8"] },
+      "tangerine": { "role": "primary", "displayName": "Label Tangerine", "canonical": "#ff7a1a", "tonalRamp": ["#3a1a04", "#6b3008", "#a3480d", "#d96212", "#ff7a1a", "#ff8f3f", "#ffb27a", "#ffe6d3"] },
+      "tangerine-text": { "role": "primary", "displayName": "Tangerine Tint", "canonical": "#ff8f3f", "tonalRamp": ["#3a1a04", "#6b3008", "#a3480d", "#d96212", "#ff7a1a", "#ff8f3f", "#ffb27a", "#ffe6d3"] },
+      "cobalt": { "role": "secondary", "displayName": "Cobalt", "canonical": "#2346d8", "tonalRamp": ["#0b1640", "#142a7a", "#1c38ad", "#2346d8", "#5a74e6", "#8ea4ff", "#bccaff", "#e6ebff"] },
+      "cobalt-text": { "role": "secondary", "displayName": "Cobalt Tint", "canonical": "#8ea4ff", "tonalRamp": ["#0b1640", "#142a7a", "#1c38ad", "#2346d8", "#5a74e6", "#8ea4ff", "#bccaff", "#e6ebff"] },
+      "green": { "role": "secondary", "displayName": "Groove Green", "canonical": "#0e6b4a", "tonalRamp": ["#05271b", "#0a4631", "#0e6b4a", "#16935f", "#22b375", "#3fcf8f", "#8fe5bd", "#ddf7ea"] },
+      "green-text": { "role": "secondary", "displayName": "Green Tint", "canonical": "#3fcf8f", "tonalRamp": ["#05271b", "#0a4631", "#0e6b4a", "#16935f", "#22b375", "#3fcf8f", "#8fe5bd", "#ddf7ea"] },
+      "cherry": { "role": "secondary", "displayName": "Cherry", "canonical": "#c8102e", "tonalRamp": ["#3d0510", "#6e0a1b", "#a00d25", "#c8102e", "#dc1636", "#ff6b80", "#ffa8b4", "#ffe3e7"] },
+      "cherry-text": { "role": "secondary", "displayName": "Cherry Tint", "canonical": "#ff6b80", "tonalRamp": ["#3d0510", "#6e0a1b", "#a00d25", "#c8102e", "#dc1636", "#ff6b80", "#ffa8b4", "#ffe3e7"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The home masthead only." },
+      "headline": { "displayName": "Headline", "purpose": "Reveal credit title, result-plate score, round timer, start and create panel headings." },
+      "title": { "displayName": "Title", "purpose": "Room name in the band, dialog headers, your-song heading." },
+      "section": { "displayName": "Section", "purpose": "Section heads above a 2px cream rule." },
+      "body": { "displayName": "Body", "purpose": "Default running text at weight 500." },
+      "label": { "displayName": "Label", "purpose": "Field labels, small buttons, error lines." },
+      "catalogue": { "displayName": "Catalogue", "purpose": "Tracked uppercase metadata set inline with its subject: catalogue number, live count, column heads." },
+      "code": { "displayName": "Join Code", "purpose": "The room join code in the invite flood." }
+    },
+    "shadows": [
+      { "name": "self-ring", "value": "inset 0 0 0 2px var(--cream)", "purpose": "Marks your own row in players, standings and the scoreboard; a border technique, not elevation." },
+      { "name": "preview-ring", "value": "inset 0 0 0 2px var(--tangerine-t)", "purpose": "Marks the search result whose preview is playing." },
+      { "name": "tonearm", "value": "drop-shadow(4px 8px 6px rgba(0,0,0,.45))", "purpose": "Filter on the record's tonearm only." },
+      { "name": "scrim", "value": "rgba(10,9,8,.78)", "purpose": "Dialog backdrop, no blur." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(.16,1,.3,1)", "purpose": "The single easing curve for every transition and keyframe." },
+      { "name": "t", "value": "180ms", "purpose": "Default state transition (colour, border, background)." },
+      { "name": "press", "value": "transform 120ms", "purpose": "Button press nudges 1px down." },
+      { "name": "rise", "value": "240-300ms, from opacity 0 translateY(12px)", "purpose": "Dialog entry, new attempt and feed rows." },
+      { "name": "fade", "value": "200ms", "purpose": "Scrim entry." },
+      { "name": "spin", "value": "45 rpm, spin-up 600ms, spin-down 900-1400ms", "purpose": "Record rotation via Web Animations playbackRate; disabled under reduced motion." },
+      { "name": "indet", "value": "1.4s infinite", "purpose": "Indeterminate tangerine progress bar on status screens." },
+      { "name": "reduced-motion", "value": "animation and transition durations forced to 1ms", "purpose": "Global prefers-reduced-motion override." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "720px" },
+      { "name": "md", "value": "900px" },
+      { "name": "credit", "value": "1180px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Cream Button",
+      "kind": "button",
+      "refersTo": "button-cream",
+      "description": "Primary action on the ink ground.",
+      "html": "<button class=\"ds-btn ds-btn-cream\">Create room</button>",
+      "css": ".ds-btn{appearance:none;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:600;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;border:2px solid transparent;cursor:pointer;white-space:nowrap;transition:background 180ms cubic-bezier(.16,1,.3,1),color 180ms cubic-bezier(.16,1,.3,1),border-color 180ms cubic-bezier(.16,1,.3,1),transform 120ms cubic-bezier(.16,1,.3,1)} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-btn-cream{background:#f3ead6;color:#151311} .ds-btn-cream:hover{background:#fff8e8}"
+    },
+    {
+      "name": "Phase Button",
+      "kind": "button",
+      "refersTo": "button-phase",
+      "description": "Tangerine action on the ink ground.",
+      "html": "<button class=\"ds-btn ds-btn-phase\">Start game</button>",
+      "css": ".ds-btn{appearance:none;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:600;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;border:2px solid transparent;cursor:pointer;transition:background 180ms cubic-bezier(.16,1,.3,1),transform 120ms cubic-bezier(.16,1,.3,1)} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-btn-phase{background:#ff7a1a;color:#151311} .ds-btn-phase:hover{background:color-mix(in srgb,#ff7a1a 86%,#f3ead6)}"
+    },
+    {
+      "name": "Line Button",
+      "kind": "button",
+      "refersTo": "button-line",
+      "description": "Secondary outlined action on ink; disabled state goes dashed.",
+      "html": "<button class=\"ds-btn ds-btn-line\">Refresh</button> <button class=\"ds-btn ds-btn-line\" disabled>Disabled</button>",
+      "css": ".ds-btn{appearance:none;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:600;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;border:2px solid transparent;cursor:pointer;transition:background 180ms cubic-bezier(.16,1,.3,1),border-color 180ms cubic-bezier(.16,1,.3,1),transform 120ms cubic-bezier(.16,1,.3,1)} .ds-btn:active:not(:disabled){transform:translateY(1px)} .ds-btn:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-btn-line{background:transparent;color:#f3ead6;border-color:#5b5145} .ds-btn-line:hover{border-color:#f3ead6;background:#1d1a17} .ds-btn:disabled{cursor:not-allowed;background:transparent;color:#c8bea8;border:2px dashed #5b5145}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive confirm (kick, leave game).",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Kick player</button>",
+      "css": ".ds-btn{appearance:none;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:600;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;border:2px solid transparent;cursor:pointer;transition:background 180ms cubic-bezier(.16,1,.3,1),transform 120ms cubic-bezier(.16,1,.3,1)} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-btn-danger{background:#c8102e;color:#f3ead6} .ds-btn-danger:hover{background:#dc1636}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Flat 48px field on Raised Ink with a 2px rule.",
+      "html": "<label class=\"ds-label\" for=\"ds-n\">Your name</label><input id=\"ds-n\" class=\"ds-input\" placeholder=\"3 to 32 characters\">",
+      "css": ".ds-label{display:block;font-family:Jost,Futura,'Century Gothic',sans-serif;font-size:.875rem;font-weight:600;margin-bottom:8px;color:#f3ead6} .ds-input{appearance:none;box-sizing:border-box;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:500;font-size:1rem;color:#f3ead6;background:#1d1a17;border:2px solid #5b5145;border-radius:4px;height:48px;padding:0 12px;width:100%;transition:border-color 180ms cubic-bezier(.16,1,.3,1)} .ds-input::placeholder{color:#a59a85} .ds-input:hover{border-color:#7d7161} .ds-input:focus{outline:none;border-color:#f3ead6} .ds-input:focus-visible{outline:3px solid #ff8f3f;outline-offset:1px}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "refersTo": "segmented",
+      "description": "Pill group for exclusive settings; selected option prints cream.",
+      "html": "<div class=\"ds-seg\"><button aria-pressed=\"true\">Classic</button><button aria-pressed=\"false\">Random</button></div>",
+      "css": ".ds-seg{display:inline-flex;border:2px solid #5b5145;border-radius:999px;padding:2px;gap:2px} .ds-seg button{appearance:none;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:600;font-size:.9375rem;height:34px;padding:0 16px;border-radius:999px;border:0;background:transparent;color:#c8bea8;cursor:pointer;transition:background 180ms cubic-bezier(.16,1,.3,1),color 180ms cubic-bezier(.16,1,.3,1)} .ds-seg button:hover{color:#f3ead6} .ds-seg button:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-seg button[aria-pressed=\"true\"]{background:#f3ead6;color:#151311}"
+    },
+    {
+      "name": "Chip and Status Inks",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Removable cream chip plus the four room-status ink pills.",
+      "html": "<span class=\"ds-chip\">Robyn<button aria-label=\"Remove\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button></span> <span class=\"ds-ink ds-lobby\">Lobby</span> <span class=\"ds-ink ds-picking\">Picking</span> <span class=\"ds-ink ds-playing\">Playing</span> <span class=\"ds-ink ds-results\">Results</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 6px 0 14px;border-radius:999px;background:#f3ead6;color:#151311;font-family:Jost,Futura,'Century Gothic',sans-serif;font-weight:600;font-size:.9375rem} .ds-chip button{appearance:none;width:24px;height:24px;border-radius:50%;border:0;background:transparent;color:#151311;display:grid;place-items:center;cursor:pointer} .ds-chip button:hover{background:rgba(21,19,17,.12)} .ds-chip button:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-ink{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;font-family:Jost,Futura,'Century Gothic',sans-serif;font-size:.8125rem;font-weight:600} .ds-lobby{background:#ff7a1a;color:#151311} .ds-picking{background:#2346d8;color:#f3ead6} .ds-playing{background:#0e6b4a;color:#f3ead6} .ds-results{background:#c8102e;color:#f3ead6}"
+    },
+    {
+      "name": "Header Band",
+      "kind": "nav",
+      "refersTo": "header-band",
+      "description": "Tangerine flood with wordmark, room name, catalogue line, phase pill and Leave.",
+      "html": "<header class=\"ds-band\"><span class=\"ds-wm\">slomp</span><div class=\"ds-room\"><h1>Friday night</h1><span class=\"ds-cat\">SLOMP-K7QX · 6 PLAYERS</span></div><div class=\"ds-meta\"><span class=\"ds-pill\"><span class=\"ds-dot\"></span>Playing</span><button class=\"ds-onphase\">Leave</button></div></header>",
+      "css": ".ds-band{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:32px;min-height:96px;padding:8px 40px;background:#ff7a1a;color:#151311;font-family:Jost,Futura,'Century Gothic',sans-serif} .ds-wm{font-weight:700;font-size:1.75rem;letter-spacing:-.04em;line-height:1} .ds-room{display:flex;align-items:baseline;gap:16px;padding-left:32px;border-left:2px solid currentColor;flex-wrap:wrap} .ds-room h1{margin:0;font-size:1.5rem;font-weight:700;letter-spacing:-.02em;line-height:1.1} .ds-cat{font-size:.75rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;font-variant-numeric:tabular-nums} .ds-meta{display:flex;align-items:center;gap:8px} .ds-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;border:2px solid #151311;background:#151311;color:#ff7a1a;font-size:.8125rem;font-weight:600} .ds-dot{width:8px;height:8px;border-radius:50%;background:currentColor} .ds-onphase{appearance:none;font:inherit;font-weight:600;font-size:.875rem;height:32px;padding:0 12px;border-radius:999px;border:2px solid #151311;background:transparent;color:#151311;cursor:pointer;transition:background 180ms cubic-bezier(.16,1,.3,1),color 180ms cubic-bezier(.16,1,.3,1)} .ds-onphase:hover{background:#151311;color:#ff7a1a} .ds-onphase:focus-visible{outline:3px solid #151311;outline-offset:2px}"
+    },
+    {
+      "name": "Dialog",
+      "kind": "card",
+      "refersTo": "dialog",
+      "description": "Square flat dialog with a tangerine header flood; danger variant floods cherry.",
+      "html": "<div class=\"ds-dialog\"><div class=\"ds-dh\"><h2>Kick Mira?</h2></div><div class=\"ds-db\"><p>She can rejoin with the code.</p></div><div class=\"ds-df\"><button class=\"ds-b ds-line\">Cancel</button><button class=\"ds-b ds-danger\">Kick</button></div></div>",
+      "css": ".ds-dialog{max-width:448px;background:#151311;border:2px solid #f3ead6;color:#f3ead6;font-family:Jost,Futura,'Century Gothic',sans-serif} .ds-dh{background:#c8102e;color:#f3ead6;padding:20px 24px} .ds-dh h2{margin:0;font-size:1.5rem;font-weight:700;letter-spacing:-.02em} .ds-db{padding:24px} .ds-db p{margin:0;color:#c8bea8} .ds-df{display:flex;justify-content:flex-end;gap:8px;padding:0 24px 24px} .ds-b{appearance:none;font:inherit;font-weight:600;height:44px;padding:0 20px;border-radius:999px;border:2px solid transparent;cursor:pointer} .ds-b:focus-visible{outline:3px solid #f3ead6;outline-offset:2px} .ds-line{background:transparent;color:#f3ead6;border-color:#5b5145} .ds-line:hover{border-color:#f3ead6;background:#1d1a17} .ds-danger{background:#c8102e;color:#f3ead6} .ds-danger:hover{background:#dc1636}"
+    },
+    {
+      "name": "The Record",
+      "kind": "custom",
+      "refersTo": "record",
+      "description": "Signature: spinning 7-inch single; centre label holds the obscured cover, bracket tracks ring outward, tonearm drops onto the current groove.",
+      "html": "<svg class=\"ds-rec\" viewBox=\"0 0 480 480\" width=\"280\" height=\"280\"><circle cx=\"246\" cy=\"250\" r=\"236\" fill=\"#000\" opacity=\".45\"/><g class=\"ds-spin\"><circle cx=\"240\" cy=\"240\" r=\"236\" fill=\"#0d0c0b\"/><g fill=\"none\" stroke=\"#fff\" stroke-opacity=\".05\" stroke-width=\".8\"><circle cx=\"240\" cy=\"240\" r=\"210\"/><circle cx=\"240\" cy=\"240\" r=\"180\"/><circle cx=\"240\" cy=\"240\" r=\"150\"/><circle cx=\"240\" cy=\"240\" r=\"125\"/></g><circle cx=\"240\" cy=\"240\" r=\"100\" fill=\"#ff7a1a\"/><text x=\"240\" y=\"246\" text-anchor=\"middle\" font-family=\"Jost,Futura,sans-serif\" font-weight=\"700\" font-size=\"18\" fill=\"#151311\">slomp</text></g><circle cx=\"240\" cy=\"240\" r=\"6\" fill=\"#151311\" stroke=\"#c8bea8\" stroke-width=\"1.5\"/><rect x=\"225\" y=\"20\" width=\"30\" height=\"18\" rx=\"9\" fill=\"#ff7a1a\"/><g style=\"filter:drop-shadow(4px 8px 6px rgba(0,0,0,.45))\"><path d=\"M440 40 L330 300\" stroke=\"#c8bea8\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M320 290 h20 l-4 40 h-12 z\" fill=\"#f3ead6\"/><circle cx=\"440\" cy=\"40\" r=\"20\" fill=\"#2c2722\" stroke=\"#5b5145\" stroke-width=\"1.5\"/><circle cx=\"440\" cy=\"40\" r=\"7\" fill=\"#c8bea8\"/></g></svg>",
+      "css": ".ds-rec{display:block} .ds-spin{transform-origin:240px 240px;animation:ds-spin 1.333s linear infinite} @keyframes ds-spin{to{transform:rotate(360deg)}} @media (prefers-reduced-motion:reduce){.ds-spin{animation:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Seven-Inch Single",
+    "overview": "slomp is printed, not rendered. The ground is warm off-black press ink, one tangerine label ink floods the header band and the primary panels, and cream label print carries the text. Every surface reads like a record sleeve or a centre label: flat inks, crisp 2px rules, covers framed as plates, and metadata set as tracked catalogue lines. The round screen is a real 45 rpm single: the obscured cover is the centre label, each guess bracket is a track on the record, and the tonearm drops onto your current groove when you press play.\n\nThe system is built on one construction module (M = 8px). Gaps, control heights, panel padding and the record geometry are all multiples or halves of M, so the layout keeps the even rhythm of a printed label. One colour scheme runs through every phase: lobby, picking, playing and results all flood tangerine, and the other inks appear only as status and outcome signals.\n\nIt refuses the dark streaming-app clone (no blurred glass, no gradient glows, no neon accents) and generic SaaS cards (no rounded shadowed boxes nested in boxes). Panels are flat printed fields separated by rules, not lifted cards.",
+    "keyCharacteristics": [
+      "Warm off-black ground, one tangerine label ink, cream print.",
+      "Jost geometric type, bold and tight in headings, with tracked uppercase catalogue lines for metadata.",
+      "Flat inks and 2px rules; elevation only on the record itself.",
+      "Pill buttons and chips, 4px fields, square panels.",
+      "Covers always framed as plates, never sampled for colour.",
+      "Spinning vinyl with a tonearm as the signature component."
+    ],
+    "rules": [
+      { "name": "The One Label Rule", "body": "Every phase floods the same tangerine. The `data-phase` hooks remain, but they all resolve to tangerine; a phase never changes the band colour.", "section": "colors" },
+      { "name": "The Ink Tint Rule", "body": "A saturated ink is a fill, never text on the ink ground. Text on Press Ink uses the `-t` tint of that ink (tangerine #ff8f3f, cobalt #8ea4ff, green #3fcf8f, cherry #ff6b80), each at least 4.5:1.", "section": "colors" },
+      { "name": "The Signal Rule", "body": "Green and cherry mean correct and wrong (cherry also means danger). Don't use them as decoration.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Every number that can change (scores, timers, counts, brackets, ranks, codes) uses tabular lining numerals.", "section": "typography" },
+      { "name": "The Catalogue Rule", "body": "Tracked uppercase is for metadata a record label would print (catalogue numbers, column heads, live counts), set inline or beside its subject. It never sits above a heading as a kicker.", "section": "typography" },
+      { "name": "The Flat Print Rule", "body": "UI surfaces never lift. If a panel needs separation, give it a flood, a 2px rule or Raised Ink, not a shadow.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do derive every gap and control size from M = 8px (`calc(n * var(--m))`).",
+      "Do flood tangerine (#ff7a1a) for the header band and primary panels on every phase, with Press Ink (#151311) text.",
+      "Do use the `-t` tint for any signal-coloured text on the ink ground.",
+      "Do separate content with 2px cream section rules and 1px hairlines (#3b342c) instead of cards.",
+      "Do frame every cover as a plate (1px cream border, 3px inset).",
+      "Do use tabular numerals for every score, timer, count and code.",
+      "Do mark disabled, read-only and empty states with a 2px dashed Control Rule border.",
+      "Do switch focus rings to ink inside tangerine floods."
+    ],
+    "donts": [
+      "Don't give UI surfaces drop shadows, glass blur or gradient glows; the record is the only object with depth.",
+      "Don't nest cards in cards or round panels; panels stay square and flat.",
+      "Don't change the band colour per phase.",
+      "Don't use green or cherry for anything but correct, wrong or danger.",
+      "Don't sample cover art for theme colour.",
+      "Don't set tracked uppercase as a kicker above a heading; catalogue lines sit inline with their subject.",
+      "Don't add a second typeface or use Jost below weight 500.",
+      "Don't use icon glyphs or emoji; icons are inline Lucide-geometry SVGs with a 2px stroke."
+    ]
+  }
+}

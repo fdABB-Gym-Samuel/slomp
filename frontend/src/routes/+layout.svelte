@@ -12,8 +12,18 @@
 </script>
 
 {#if auth.loading}
-  <div class="flex min-h-screen items-center justify-center">
-    <p class="text-text-muted">Loading…</p>
+  <div class="screen on">
+    <header class="band plain">
+      <div class="wrap band-in" style="grid-template-columns:auto 1fr auto">
+        <a class="wordmark" href="/">slomp</a><span></span>
+      </div>
+    </header>
+    <div class="center">
+      <div class="status-plate" role="status">
+        <h2>Loading…</h2>
+        <div class="indet"><i></i></div>
+      </div>
+    </div>
   </div>
 {:else}
   {@render children()}

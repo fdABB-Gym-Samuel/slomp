@@ -13,12 +13,12 @@
   }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 {#if confirmStore.current}
   {@const c = confirmStore.current}
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center p-4"
+    class="scrim"
     role="dialog"
     aria-modal="true"
     aria-labelledby="confirm-title"
@@ -28,19 +28,20 @@
          keyboard equivalent, so the visual layer is fine to be a button. -->
     <button
       type="button"
-      class="absolute inset-0 cursor-default bg-black/60"
+      class="backdrop"
       aria-label="Cancel"
+      tabindex="-1"
       onclick={() => confirmStore.answer(false)}
     ></button>
-    <div class="card relative w-full max-w-sm">
-      <h2 id="confirm-title" class="mb-2 text-lg font-semibold">{c.title}</h2>
+    <div class="dialog" class:danger={c.danger}>
+      <div class="dialog-h"><h2 id="confirm-title">{c.title}</h2></div>
       {#if c.body}
-        <p class="mb-4 text-sm text-text-secondary">{c.body}</p>
+        <div class="dialog-b"><p>{c.body}</p></div>
       {/if}
-      <div class="mt-4 flex justify-end gap-2">
+      <div class="dialog-f" class:nobody={!c.body}>
         <button
           type="button"
-          class="btn-ghost"
+          class="btn btn-line"
           onclick={() => confirmStore.answer(false)}
         >
           {c.cancelLabel}
@@ -48,7 +49,7 @@
         <!-- svelte-ignore a11y_autofocus -->
         <button
           type="button"
-          class={c.danger ? 'btn-danger' : 'btn-primary'}
+          class="btn {c.danger ? 'btn-danger' : 'btn-phase'}"
           autofocus
           onclick={() => confirmStore.answer(true)}
         >
@@ -58,3 +59,20 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    background: transparent;
+    border: 0;
+    cursor: default;
+  }
+  .dialog {
+    position: relative;
+  }
+  /* Without a body the footer would sit flush against the header. */
+  .dialog-f.nobody {
+    padding-top: calc(3 * var(--m));
+  }
+</style>

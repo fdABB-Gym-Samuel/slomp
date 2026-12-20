@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
-  import { fade } from 'svelte/transition';
   import { volume } from '$lib/volume.svelte';
   import type { ScoreboardEntry } from '$lib/types';
   import VolumeControl from './VolumeControl.svelte';
+  import Icon from './Icon.svelte';
 
   let {
     result,
     meId,
+    pickerIds = [],
+    pickedBy = null,
   }: {
     result: {
       title: string;
@@ -20,6 +22,9 @@
       is_last_round: boolean;
     };
     meId: string;
+    /** Who picked the song that just ended, when known. */
+    pickerIds?: string[];
+    pickedBy?: string | null;
   } = $props();
 
   // Hold the previous-ranked list briefly, then reorder to the new ranks so
@@ -115,86 +120,140 @@
   const secondsLeft = $derived(
     Math.max(0, Math.ceil((result.intermission_ends_at - now) / 1000))
   );
+
+  // The draining ring runs from "now" (when the intermission screen mounts)
+  // down to intermission_ends_at.
+  const totalMs = untrack(() => Math.max(1, result.intermission_ends_at - Date.now()));
+  const drainOffset = $derived(
+    (100 * (1 - Math.max(0, result.intermission_ends_at - now) / totalMs)).toFixed(1)
+  );
+
+  let previewPlaying = $state(false);
+
+  function togglePreview() {
+    if (!audio) return;
+    if (previewPlaying) audio.pause();
+    else manualPlay();
+  }
 </script>
 
-<div class="space-y-6">
-  <div class="card flex flex-col items-center gap-3 text-center">
-    <p class="text-sm uppercase tracking-wide text-text-muted">Round over</p>
-    {#if result.album_image_url}
-      <img
-        src={result.album_image_url}
-        alt=""
-        class="h-40 w-40 rounded shadow-xl"
-      />
-    {/if}
-    <h2 class="text-2xl font-semibold">{result.title}</h2>
-    <p class="text-text-secondary">{result.artist}</p>
+<main class="wrap">
+  <div class="reveal">
+    <section aria-labelledby="rv">
+      <div class="credit">
+        {#if result.album_image_url}
+          <span class="plate"
+            ><img
+              src={result.album_image_url}
+              alt="Cover of {result.title} by {result.artist}"
+            /></span
+          >
+        {/if}
+        <div>
+          <h2 id="rv">{result.title}</h2>
+          <p class="artist">{result.artist}</p>
+          {#if pickedBy}
+            <p class="by"><span class="tag">picked by {pickedBy}</span></p>
+          {/if}
+        </div>
+      </div>
 
-    {#if result.full_audio_url}
-      <audio bind:this={audio} preload="auto"></audio>
-      {#if audioBlocked}
-        <button class="btn-ghost mt-2 text-sm" type="button" onclick={manualPlay}>
-          ▶ Play preview
-        </button>
+      {#if result.full_audio_url}
+        <audio
+          bind:this={audio}
+          preload="auto"
+          onplay={() => (previewPlaying = true)}
+          onpause={() => (previewPlaying = false)}
+          onended={() => (previewPlaying = false)}
+        ></audio>
+        <div class="nowbar">
+          <button
+            type="button"
+            class="iconbtn"
+            aria-pressed={previewPlaying}
+            aria-label={previewPlaying ? 'Pause preview' : 'Play preview'}
+            onclick={togglePreview}
+          >
+            <Icon name={previewPlaying ? 'pause' : 'play'} filled />
+          </button>
+          <span class="np">
+            {previewPlaying
+              ? 'Preview playing · Deezer'
+              : audioBlocked
+                ? 'Autoplay was blocked. Press play for the preview.'
+                : 'Preview paused'}
+          </span>
+          <VolumeControl />
+        </div>
       {/if}
-      <VolumeControl />
-    {/if}
 
-    {#if !result.is_last_round}
-      <p class="mt-2 text-sm text-text-muted">
-        Next round in {secondsLeft}s…
-      </p>
-    {:else}
-      <p class="mt-2 text-sm text-text-muted">
-        Final results in {secondsLeft}s…
-      </p>
-    {/if}
-  </div>
+      <div class="drain" role="timer" aria-live="off">
+        <svg viewBox="0 0 72 72" aria-hidden="true">
+          <circle cx="36" cy="36" r="34" fill="var(--tangerine)" />
+          <circle cx="36" cy="36" r="27" fill="none" stroke="var(--ink)" stroke-width="1" />
+          <circle
+            cx="36"
+            cy="36"
+            r="27"
+            fill="none"
+            stroke="var(--ink)"
+            stroke-width="8"
+            pathLength="100"
+            stroke-dasharray="100"
+            stroke-dashoffset={drainOffset}
+            transform="rotate(-90 36 36)"
+          />
+          <circle cx="36" cy="36" r="4" fill="var(--ink)" />
+        </svg>
+        <span class="lbl">
+          {result.is_last_round ? 'Final results in' : 'Next round in'}
+          <span class="num">{secondsLeft}</span> s
+        </span>
+      </div>
+    </section>
 
-  <div class="card">
-    <h3 class="mb-3 text-lg font-semibold">Standings</h3>
-    <ul class="space-y-2">
-      {#each sortedRows as r (r.user.id)}
-        {@const rankShift = r.prevRank - r.newRank}
-        {@const isMe = r.user.id === meId}
-        <li
-          animate:flip={{ duration: 600 }}
-          class="flex items-center justify-between rounded-md border border-border p-3"
-          class:bg-surface-raised={isMe}
+    <section aria-labelledby="st">
+      <div class="stand-h" id="st">
+        <span class="r">#</span><span></span><span>Standings</span><span class="r">Round</span><span
+          class="r">Total</span
         >
-          <span class="flex items-center gap-3">
-            <span class="w-6 text-right font-mono text-text-muted">
-              {(showNew ? r.newRank : r.prevRank) + 1}
-            </span>
-            <span class="font-medium" class:text-secondary={isMe}>
-              {r.user.username}
-            </span>
-            {#if showNew && rankShift !== 0}
-              <span
-                in:fade={{ duration: 300 }}
-                class="text-xs"
-                class:text-success={rankShift > 0}
-                class:text-warning={rankShift < 0}
+      </div>
+      <ol class="stand" class:settled={showNew}>
+        {#each sortedRows as r (r.user.id)}
+          {@const rankShift = r.prevRank - r.newRank}
+          {@const isMe = r.user.id === meId}
+          <li animate:flip={{ duration: 600 }} class:me={isMe}>
+            <span class="rk num">{(showNew ? r.newRank : r.prevRank) + 1}</span>
+            {#if rankShift > 0}
+              <span class="mv up"
+                ><Icon name="up" filled size="sm" />{rankShift}<span class="sr"> places up</span></span
               >
-                {rankShift > 0 ? '▲' : '▼'}{Math.abs(rankShift)}
-              </span>
-            {/if}
-          </span>
-          <span class="flex items-center gap-3">
-            {#if r.delta > 0}
-              <span
-                in:fade={{ duration: 300 }}
-                class="text-xs font-medium text-success"
+            {:else if rankShift < 0}
+              <span class="mv dn"
+                ><Icon name="down" filled size="sm" />{-rankShift}<span class="sr"> places down</span></span
               >
-                +{r.delta}
-              </span>
+            {:else}
+              <span class="mv eq"><Icon name="dash" size="sm" /><span class="sr">no change</span></span>
             {/if}
-            <span class="font-mono text-lg font-bold">
-              {showNew ? r.score : r.prev}
+            <span class="nm">
+              <span>{r.user.username}</span>
+              {#if isMe}<span class="tag you">you</span>{/if}
+              {#if pickerIds.includes(r.user.id)}<span class="tag">picker</span>{/if}
             </span>
-          </span>
-        </li>
-      {/each}
-    </ul>
+            <span class="gain" class:zero={r.delta <= 0}>+{Math.max(0, r.delta)}</span>
+            <span class="tot num">{(showNew ? r.score : r.prev).toLocaleString('en-US')}</span>
+          </li>
+        {/each}
+      </ol>
+    </section>
   </div>
-</div>
+</main>
+
+<style>
+  .drain {
+    margin-top: 32px;
+  }
+  .credit:not(:has(.plate)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+</style>

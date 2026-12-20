@@ -7,6 +7,8 @@
   import type { Room, SongCandidate } from '$lib/types';
   import RoundIntermission from './RoundIntermission.svelte';
   import VolumeControl from './VolumeControl.svelte';
+  import Record, { type DeckState, type RecordMarker } from './Record.svelte';
+  import Icon from './Icon.svelte';
 
   let { roomData }: { roomData: Room } = $props();
 
@@ -42,13 +44,10 @@
   const myBracket = $derived(room.bracketIndices[meId] ?? 0);
   const myFinished = $derived(room.finishedPlayers[meId] ?? null);
   const brackets = $derived(active?.guess_brackets_seconds ?? []);
-  const maxBracketSec = $derived(brackets[brackets.length - 1] || 1);
   const currentBracketSec = $derived(
     brackets[Math.min(myBracket, brackets.length - 1)] ?? 0
   );
-  const fillPct = $derived(
-    Math.min(100, (playbackSec / maxBracketSec) * 100)
-  );
+  const nextBracketSec = $derived(brackets[myBracket + 1] ?? null);
   const roundDeadline = $derived(
     active
       ? new Date(active.started_at_server).getTime() +
@@ -60,22 +59,6 @@
       ? Math.max(0, Math.ceil((roundDeadline - now) / 1000))
       : null
   );
-  // Continuous 0..1 ratio of round time remaining, used for smooth color
-  // interpolation independently of the integer seconds shown in the UI.
-  const timeRatio = $derived.by(() => {
-    if (!active || roundDeadline === null) return 1;
-    const totalMs = active.round_max_seconds * 1000;
-    return Math.max(0, Math.min(1, (roundDeadline - now) / totalMs));
-  });
-  const timerColor = $derived.by(() => {
-    const r = timeRatio;
-    // Hue glides from a calm yellow (~50°) at full time down to red (0°).
-    // Saturation and darkness ramp up near the end so the badge feels urgent.
-    const hue = r * 50;
-    const sat = 25 + (1 - r) * 60;
-    const light = 65 - (1 - r) * 10;
-    return `hsl(${hue}, ${sat}%, ${light}%)`;
-  });
   const pickerNames = $derived(
     active
       ? active.picker_ids.map(
@@ -87,6 +70,17 @@
   );
   const pickerLabel = $derived(formatList(pickerNames));
 
+  // Remember who picked the round that just ended: round_ended clears
+  // activeRound, but the intermission credits the picker. (Lost on a
+  // reconnect mid-intermission, in which case the credit is just omitted.)
+  let lastPickerIds = $state<string[]>([]);
+  let lastPickerLabel = $state<string | null>(null);
+  $effect(() => {
+    if (!active) return;
+    lastPickerIds = active.picker_ids;
+    lastPickerLabel = active.picker_ids.length > 0 ? pickerLabel : null;
+  });
+
   function formatList(items: string[]): string {
     if (items.length === 0) return 'someone';
     if (items.length === 1) return items[0];
@@ -94,23 +88,71 @@
     return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
   }
 
-  function bracketPct(i: number): number {
-    if (brackets.length === 0) return 0;
-    const idx = Math.max(0, Math.min(i, brackets.length - 1));
-    return Math.min(100, Math.max(0, (brackets[idx] / maxBracketSec) * 100));
+  function usernameOf(id: string): string {
+    return (
+      roomData.players.find((p) => p.user.id === id)?.user.username ??
+      id.slice(0, 6)
+    );
   }
 
-  function pickerAttemptColor(a: {
+  function attemptKind(a: {
     kind: string;
     correct: boolean | null;
     hint_fulfilled: boolean;
-  }): string {
-    if (a.kind === 'skip') return 'text-text-muted';
-    if (a.correct) return 'text-success';
-    if (a.hint_fulfilled) return 'text-warning';
-    return 'text-danger';
+  }): 'skip' | 'correct' | 'hint' | 'wrong' {
+    if (a.kind === 'skip') return 'skip';
+    if (a.correct) return 'correct';
+    if (a.hint_fulfilled) return 'hint';
+    return 'wrong';
   }
 
+  // Everyone who guesses this round: not a picker, not spectating.
+  const guessers = $derived(
+    active
+      ? roomData.players.filter(
+          (p) => !p.spectating && !active.picker_ids.includes(p.user.id)
+        )
+      : []
+  );
+  const gotItCount = $derived(
+    guessers.filter((p) => room.finishedPlayers[p.user.id]?.outcome === 'correct').length
+  );
+  const stillGuessing = $derived(
+    guessers.filter((p) => p.user.id !== meId && !room.finishedPlayers[p.user.id])
+  );
+  // Picker view: each guesser's marker sits on the track of their bracket.
+  const markers: RecordMarker[] = $derived(
+    guessers.map((p) => {
+      const fin = room.finishedPlayers[p.user.id];
+      return {
+        name: p.user.username,
+        bracket: room.bracketIndices[p.user.id] ?? 0,
+        state: !fin ? 'guessing' : fin.outcome === 'correct' ? 'correct' : 'out',
+      };
+    })
+  );
+  const markersLabel = $derived(
+    markers
+      .map((m) =>
+        m.state === 'correct'
+          ? `${m.name} got it at ${brackets[m.bracket] ?? '?'} s`
+          : m.state === 'out'
+            ? `${m.name} is out of brackets`
+            : `${m.name} at ${brackets[m.bracket] ?? '?'} s`
+      )
+      .join(', ')
+  );
+  const standings = $derived(
+    [...roomData.players]
+      .filter((p) => !p.spectating)
+      .sort((a, b) => b.score - a.score || a.user.username.localeCompare(b.user.username))
+  );
+
+  // Needle state for the record: idle (arm at rest), playing, or paused.
+  let deck = $state<DeckState>('idle');
+  const clipProgress = $derived(
+    currentBracketSec > 0 ? Math.min(1, playbackSec / currentBracketSec) : 0
+  );
 
   $effect(() => {
     // Keep the <audio> element in sync with the shared volume. Volume is a
@@ -139,6 +181,7 @@
       audio.load();
     }
     playing = false;
+    deck = 'idle';
   });
 
   $effect(() => {
@@ -148,6 +191,7 @@
     if (audio && !audio.paused) audio.pause();
     playbackSec = 0;
     srcBracket = null;
+    deck = 'idle';
   });
 
   $effect(() => {
@@ -209,17 +253,28 @@
 
   function onAudioPlay() {
     playing = true;
+    deck = 'playing';
     startTracking();
   }
 
   function onAudioPause() {
     playing = false;
     stopTracking();
+    if (srcBracket === null) {
+      // The slice was discarded (bracket or round changed) before this
+      // async pause event landed: the needle goes back to rest.
+      playbackSec = 0;
+      deck = 'idle';
+      return;
+    }
     if (audio) playbackSec = audio.currentTime;
+    // A natural end fires `pause` (with `ended` already true) before `ended`.
+    deck = audio?.ended ? 'idle' : 'paused';
   }
 
   function onAudioEnded() {
     playing = false;
+    deck = 'idle';
     stopTracking();
     if (audio) playbackSec = audio.currentTime;
   }
@@ -230,6 +285,7 @@
     // the server 404s. Reset playback bookkeeping so the next togglePlayback
     // refetches the current round's audio cleanly.
     playing = false;
+    deck = 'idle';
     stopTracking();
     srcBracket = null;
     playbackSec = 0;
@@ -355,329 +411,505 @@
 </script>
 
 {#if interstitial && !active}
-  <div class="mx-auto max-w-2xl">
-    <RoundIntermission result={interstitial} {meId} />
-  </div>
+  <RoundIntermission
+    result={interstitial}
+    {meId}
+    pickerIds={lastPickerIds}
+    pickedBy={lastPickerLabel}
+  />
 {:else if active}
-  <div class="mx-auto max-w-2xl">
-    <div class="space-y-4">
+  <main class="wrap">
+    <div class="round">
       {#if isSpectator}
-        <div class="card text-center">
-          <p class="text-sm text-text-muted">Spectating</p>
-          <h2 class="mt-2 text-xl font-semibold">Game in progress</h2>
-          <p class="mt-2 text-sm text-text-secondary">
-            You'll join in for the next game once this one wraps up.
-          </p>
+        <div class="disc-a">
+          <Record
+            brackets={brackets}
+            mode="spectate"
+            centre="Spectating"
+            centre2="NEXT GAME"
+            label="Game in progress"
+          />
+        </div>
+        <div class="deck">
+          <span class="muted">Clips and covers are hidden while you spectate.</span>
+        </div>
+        <div class="side">
           {#if secondsLeft !== null}
-            <p class="mt-2 font-mono text-xs text-text-muted">
-              round ends in {secondsLeft}s
+            <div class="meta-row">
+              <div>
+                <span class="k">Round ends in</span>
+                <span class="v timer num" class:urgent={secondsLeft <= 10}
+                  >{secondsLeft}<small>s</small></span
+                >
+              </div>
+            </div>
+          {/if}
+          <div>
+            <h2 class="spec-h">Game in progress</h2>
+            <p class="spec-p">
+              You joined mid-game. You'll join in for the next game once this
+              one wraps up.
             </p>
+          </div>
+          {#if standings.length > 0}
+            <section aria-labelledby="sst">
+              <div class="sect-h flush"><h2 id="sst" class="sm-h">Standings</h2></div>
+              <table class="board spec-board">
+                <tbody>
+                  {#each standings as p, i (p.user.id)}
+                    <tr>
+                      <td class="num spec-rk">{i + 1}</td>
+                      <td class="spec-nm">{p.user.username}</td>
+                      <td class="r num spec-pt">{p.score.toLocaleString('en-US')}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </section>
           {/if}
         </div>
       {:else if isPicker}
-        <div class="card text-center">
-          <p class="text-sm text-text-muted">Your song is up</p>
-          <h2 class="mt-2 text-xl font-semibold">Watching the others guess</h2>
-          {#if secondsLeft !== null}
-            <p
-              class="mt-2 font-mono text-sm"
-              class:text-text-muted={secondsLeft > 10}
-              class:text-warning={secondsLeft <= 10 && secondsLeft > 3}
-              class:text-danger={secondsLeft <= 3}
-            >
-              {secondsLeft}s left
-            </p>
-          {/if}
-          {#if active.album_image_url}
-            <img
-              src={active.album_image_url}
-              alt=""
-              class="mx-auto mt-6 h-48 w-48 rounded shadow-xl"
-            />
-          {/if}
+        <div class="disc-a">
+          <Record
+            brackets={brackets}
+            mode="picker"
+            cover={active.album_image_url}
+            {markers}
+            centre="Your song"
+            centre2="IS UP"
+            label={markersLabel
+              ? `Where each guesser is: ${markersLabel}.`
+              : 'Your song is up'}
+          />
         </div>
-
-        <div class="card">
-          <h3 class="mb-3 text-sm font-semibold text-text-secondary">
-            Attempts so far
-          </h3>
-          {#if room.pickerAttempts.length === 0}
-            <p class="text-sm text-text-muted">No guesses yet.</p>
-          {:else}
-            <ul class="divide-y divide-border">
-              {#each room.pickerAttempts as a, i (i)}
-                {@const username =
-                  roomData.players.find((p) => p.user.id === a.user_id)?.user
-                    .username ?? a.user_id.slice(0, 6)}
-                <li class="flex items-center justify-between py-2 text-sm">
-                  <span>
-                    <span class="font-medium">{username}</span>
-                    <span class="text-text-muted">
-                      @ {brackets[a.bracket_index]}s
+        <div class="deck">
+          <div class="legend">
+            <span><i style="background:var(--cream)"></i>guessing</span>
+            <span><i style="background:var(--tangerine)"></i>got it</span>
+            <span><i style="background:var(--rule-2)"></i>out</span>
+          </div>
+          <span class="muted deck-note">Each track on the record is a bracket</span>
+        </div>
+        <div class="side">
+          <div class="meta-row">
+            {#if secondsLeft !== null}
+              <div>
+                <span class="k">Time left</span>
+                <span class="v timer num" class:urgent={secondsLeft <= 10}
+                  >{secondsLeft}<small>s</small></span
+                >
+              </div>
+            {/if}
+            <div>
+              <span class="k">Got it</span>
+              <span class="v num"
+                >{gotItCount} <span class="muted of">/ {guessers.length}</span></span
+              >
+            </div>
+          </div>
+          <div class="yours">
+            {#if active.album_image_url}
+              <span class="plate"
+                ><img src={active.album_image_url} alt="Cover of your song" width="96" height="96" /></span
+              >
+            {/if}
+            <div>
+              <h2>Your song is up</h2>
+              <p class="muted">Watching the others guess. You don't score this round.</p>
+            </div>
+          </div>
+          <section aria-labelledby="af">
+            <div class="sect-h flush thin">
+              <h2 id="af" class="sm-h">Attempts so far</h2>
+              <span class="side num"
+                >{room.pickerAttempts.length}
+                {room.pickerAttempts.length === 1 ? 'attempt' : 'attempts'}</span
+              >
+            </div>
+            {#if room.pickerAttempts.length === 0}
+              <p class="muted empty">No guesses yet.</p>
+            {:else}
+              <ol class="feed" aria-live="polite">
+                {#each [...room.pickerAttempts].reverse() as a, i (room.pickerAttempts.length - 1 - i)}
+                  {@const k = attemptKind(a)}
+                  <li class:new={i === 0}>
+                    <span class="who">{usernameOf(a.user_id)}</span>
+                    <span class="at">@ {brackets[a.bracket_index]} s</span>
+                    <span class="what">
+                      <span class="gt" class:muted={k === 'skip'}
+                        >{k === 'skip' ? '—' : a.guess_text}</span
+                      >
+                      <span class="res {k}">
+                        {#if k === 'correct'}<Icon name="check" size="sm" />correct
+                        {:else if k === 'hint'}hint matched
+                        {:else if k === 'wrong'}wrong
+                        {:else}skipped{/if}
+                      </span>
                     </span>
-                  </span>
-                  <span class={pickerAttemptColor(a)}>
-                    {#if a.kind === 'skip'}
-                      skipped
-                    {:else if a.correct}
-                      {a.guess_text} ✓
-                    {:else if a.hint_fulfilled}
-                      {a.guess_text} (hint)
-                    {:else}
-                      {a.guess_text} ✗
-                    {/if}
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+          </section>
         </div>
       {:else}
-        <div class="card relative flex flex-col items-center gap-4">
-          {#if secondsLeft !== null}
-            <div
-              class="absolute left-4 top-4 flex items-center gap-1.5 font-mono text-sm font-semibold transition-colors duration-300"
-              style="color: {timerColor}"
-              aria-label="Time left in round"
+        <div class="disc-a">
+          <!-- The proxy applies the blur server-side keyed off the
+               requesting player's bracket, so the unblurred bytes never
+               reach the wire. The ?b=… suffix is purely a cache-bust so
+               the browser refetches when we cross into a new bracket. -->
+          <Record
+            brackets={brackets}
+            mode={myFinished
+              ? myFinished.outcome === 'correct'
+                ? 'done'
+                : 'out'
+              : 'guess'}
+            bracket={myBracket}
+            cover={active.album_image_url
+              ? `${active.album_image_url}?b=${myBracket}${myFinished ? "-done" : ""}`
+              : null}
+            centre="Bracket {myBracket + 1}"
+            centre2="OF {brackets.length}"
+            {deck}
+            progress={clipProgress}
+            label="Clip brackets: {brackets.join(', ')} seconds. Current: {currentBracketSec} s."
+          />
+        </div>
+
+        {#if myFinished}
+          <div class="deck">
+            <span class="muted">
+              {myFinished.outcome === 'correct'
+                ? `Got it at ${currentBracketSec} s · bracket ${myBracket + 1} of ${brackets.length}`
+                : 'All brackets used'}
+            </span>
+            <VolumeControl />
+          </div>
+        {:else}
+          <div class="deck">
+            <button
+              type="button"
+              class="play"
+              onclick={togglePlayback}
+              aria-label={playing ? 'Pause' : `Play ${currentBracketSec} second clip`}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                class="h-4 w-4"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <polyline points="12 7 12 12 15 14" />
-              </svg>
-              <span>{secondsLeft}s</span>
-            </div>
-          {/if}
+              <span class="k"><Icon name={playing ? 'pause' : 'play'} filled /></span>
+              <span class="pl">{playing ? 'Pause' : `Play ${currentBracketSec} s`}</span>
+            </button>
+            <span class="clock" aria-live="off"
+              >{playbackSec.toFixed(1)}
+              <span class="of">/ {currentBracketSec.toFixed(1)} s</span></span
+            >
+            <VolumeControl />
+          </div>
+        {/if}
 
-          {#if active.picker_ids.length > 0}
-            <p class="text-sm text-text-muted">
-              Picked by <span class="text-text-primary">{pickerLabel}</span>
-            </p>
-          {/if}
+        <audio
+          bind:this={audio}
+          onplay={onAudioPlay}
+          onpause={onAudioPause}
+          onended={onAudioEnded}
+          onerror={onAudioError}
+        ></audio>
 
-          {#if active.album_image_url}
-            <!-- The proxy applies the blur server-side keyed off the
-                 requesting player's bracket, so the unblurred bytes never
-                 reach the wire. The ?b=… suffix is purely a cache-bust so
-                 the browser refetches when we cross into a new bracket. -->
-            <div class="h-64 w-64 overflow-hidden rounded shadow-xl">
-              <img
-                src={`${active.album_image_url}?b=${myBracket}`}
-                alt=""
-                class="h-full w-full"
-              />
-            </div>
-          {/if}
-
-          <!-- Past attempts: stacked vertically and centered between cover and bar -->
-          {#if myAttempts.length > 0}
-            <ul class="flex w-full flex-col items-center gap-1.5">
-              {#each myAttempts as a, i (i)}
-                <li
-                  class="w-full max-w-md truncate rounded-md px-4 py-2 text-center text-sm font-medium"
-                  class:bg-success={a.kind === 'guess' && a.correct}
-                  class:bg-warning={a.kind === 'guess' &&
-                    !a.correct &&
-                    a.hint_fulfilled}
-                  class:bg-danger={a.kind === 'guess' &&
-                    !a.correct &&
-                    !a.hint_fulfilled}
-                  class:bg-surface-raised={a.kind === 'skip'}
-                  class:text-text-muted={a.kind === 'skip'}
-                  class:text-bg={a.kind === 'guess'}
-                  title={a.kind === 'skip' ? 'Skipped' : (a.guess_text ?? '')}
+        <div class="side">
+          <div class="meta-row">
+            {#if secondsLeft !== null}
+              <div>
+                <span class="k">Time left</span>
+                <span class="v timer num" class:urgent={secondsLeft <= 10}
+                  >{secondsLeft}<small>s</small></span
                 >
-                  {a.kind === 'skip' ? 'Skipped' : a.guess_text}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-
-          {#if brackets.length > 0}
-            <div class="w-full px-2">
-              <!-- Single time label, anchored at the current bracket -->
-              <div class="relative mb-1 h-4">
-                <span
-                  class="absolute top-0 -translate-x-1/2 transform font-mono text-xs font-semibold text-text-primary"
-                  style="left: {bracketPct(myBracket)}%"
-                >
-                  {currentBracketSec}s
-                </span>
               </div>
-
-              <!-- Progress bar with vertical separator lines at each bracket -->
-              <div
-                class="relative h-3 overflow-hidden rounded bg-surface-raised"
-              >
-                <div
-                  class="h-full bg-accent"
-                  style="width: {fillPct}%"
-                ></div>
-                {#each brackets as _b, i (i)}
-                  {@const pos = bracketPct(i)}
-                  <div
-                    class="absolute top-0 h-full w-px bg-border"
-                    style="left: {pos}%"
-                  ></div>
-                {/each}
+            {/if}
+            {#if active.picker_ids.length > 0}
+              <div>
+                <span class="k">Picked by</span>
+                <span class="v">{pickerLabel}</span>
               </div>
-            </div>
-          {/if}
-
-          <audio
-            bind:this={audio}
-            onplay={onAudioPlay}
-            onpause={onAudioPause}
-            onended={onAudioEnded}
-            onerror={onAudioError}
-          ></audio>
+            {/if}
+          </div>
 
           {#if myFinished}
             {#if myFinished.outcome === 'correct'}
-              <p class="text-success">
-                Correct! +{myFinished.points}
-                {myFinished.points === 1 ? 'pt' : 'pts'}
-              </p>
-            {:else}
-              <p class="text-warning">Out of brackets. 0 pts.</p>
-            {/if}
-          {:else}
-            <button
-              type="button"
-              class="btn-primary h-14 w-14 rounded-full p-0"
-              onclick={togglePlayback}
-              aria-label={playing ? 'Pause' : 'Play'}
-            >
-              {#if playing}
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  class="h-6 w-6"
-                  aria-hidden="true"
+              <div class="result-plate ok" role="status">
+                <h2>Correct!</h2>
+                <span class="big"
+                  >+{myFinished.points} {myFinished.points === 1 ? 'pt' : 'pts'}</span
                 >
-                  <line x1="10" x2="10" y1="4" y2="20" />
-                  <line x1="14" x2="14" y1="4" y2="20" />
-                </svg>
-              {:else}
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  class="h-6 w-6"
-                  aria-hidden="true"
-                >
-                  <polygon points="6 3 20 12 6 21 6 3" />
-                </svg>
-              {/if}
-            </button>
-
-            <VolumeControl />
-          {/if}
-        </div>
-
-        {#if !myFinished}
-          <div class="card space-y-3">
-            <div class="flex items-center gap-2">
-              <input
-                class="input flex-1"
-                placeholder="Search the song you think it is…"
-                bind:value={query}
-                oninput={onQueryInput}
-                onkeydown={onSearchKeyDown}
-                disabled={submitting}
-              />
-              <button
-                type="button"
-                class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-border text-sm font-semibold text-text-secondary hover:bg-surface-raised"
-                onclick={() => (showMatchingHelp = !showMatchingHelp)}
-                aria-label="How are guesses matched?"
-                aria-expanded={showMatchingHelp}
-              >
-                ?
-              </button>
-            </div>
-            {#if showMatchingHelp}
-              <div
-                class="rounded-md border border-border bg-surface-raised p-3 text-xs text-text-secondary"
-              >
-                <p class="mb-1 font-semibold text-text-primary">
-                  How guesses are matched
-                </p>
                 <p>
-                  A guess counts when both the <strong>title</strong> and
-                  <strong>artist</strong> match the picked track. Comparison is
-                  case-insensitive and ignores punctuation, so different
-                  remasters / radio edits / live versions all count as the same
-                  song. Parenthetical sections like
-                  <em>(Remastered 2009)</em>
-                  and <em>feat.</em> credits are stripped before comparing.
-                  Different songs sharing a title (e.g. Adele's “Hello” vs.
-                  Lionel Richie's) won't match because the artist differs.
+                  You named it at {currentBracketSec} s. The song is revealed to
+                  everyone when the round ends.
+                </p>
+              </div>
+            {:else}
+              <div class="result-plate out" role="status">
+                <h2>Out of brackets.</h2>
+                <span class="big">0 pts</span>
+                <p class="muted">
+                  All {brackets.length} clips used. The song is revealed when the
+                  round ends.
                 </p>
               </div>
             {/if}
-            {#if searching}
-              <p class="text-xs text-text-muted">searching…</p>
+            {#if myAttempts.length > 0}
+              <section aria-labelledby="ya">
+                <h3 id="ya" class="att-h">Your attempts</h3>
+                {@render attemptList()}
+              </section>
             {/if}
-            {#if searchResults.length > 0}
+            {#if stillGuessing.length > 0}
+              <p class="muted">
+                Waiting for {stillGuessing.length}
+                {stillGuessing.length === 1 ? 'other' : 'others'} ·
+                {formatList(stillGuessing.map((p) => p.user.username))}
+                {stillGuessing.length === 1 ? 'is' : 'are'} still guessing.
+              </p>
+            {/if}
+          {:else}
+            <section class="att-sec" aria-labelledby="ya">
+              <h3 id="ya" class="att-h">
+                Your attempts <span class="muted num att-n"
+                  >· {myAttempts.length} of {brackets.length}</span
+                >
+              </h3>
+              {#if myAttempts.length === 0}
+                <p class="muted empty">None yet. Play the clip, then guess or skip.</p>
+              {:else}
+                {@render attemptList()}
+              {/if}
+            </section>
+
+            <section class="guess" aria-labelledby="gq">
+              <h3 id="gq" class="sr">Guess the song</h3>
+              <div class="guess-row">
+                <div class="input-icon grow">
+                  <Icon name="search" />
+                  <label class="sr" for="gi">Search the song you think it is</label>
+                  <input
+                    id="gi"
+                    class="input"
+                    placeholder="Search the song you think it is…"
+                    autocomplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={searchResults.length > 0}
+                    aria-controls="glb"
+                    aria-activedescendant={searchResults.length > 0
+                      ? `gr${highlightedIndex}`
+                      : undefined}
+                    bind:value={query}
+                    oninput={onQueryInput}
+                    onkeydown={onSearchKeyDown}
+                    disabled={submitting}
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="iconbtn"
+                  onclick={() => (showMatchingHelp = !showMatchingHelp)}
+                  aria-label="How are guesses matched?"
+                  aria-expanded={showMatchingHelp}
+                >
+                  <Icon name="help" />
+                </button>
+              </div>
+              {#if lastResult && !lastResult.correct}
+                <p class="notq gap-t" role="status">
+                  <Icon name="x" size="sm" />Not quite — bracket advanced.
+                </p>
+              {/if}
+              {#if showMatchingHelp}
+                <div class="help gap-t">
+                  <h3>How guesses are matched</h3>
+                  A guess counts when both the <b>title</b> and <b>artist</b> match
+                  the picked track. Comparison is case-insensitive and ignores
+                  punctuation, so different remasters, radio edits and live
+                  versions all count as the same song. Parenthetical sections like
+                  <i>(Remastered 2009)</i> and <i>feat.</i> credits are stripped
+                  before comparing. Different songs sharing a title (e.g. Adele's
+                  “Hello” vs. Lionel Richie's) won't match because the artist
+                  differs.
+                </div>
+              {/if}
+              {#if searching}
+                <p class="hint" role="status">Searching…</p>
+              {/if}
               <ul
                 bind:this={resultListEl}
-                class="max-h-72 overflow-y-auto rounded-md border border-border bg-surface-raised"
+                class="lb"
+                class:none={searchResults.length === 0}
+                id="glb"
+                role="listbox"
+                aria-label="Matching songs"
               >
                 {#each searchResults as r, i (r.track_id)}
-                  <li>
-                    <button
-                      type="button"
-                      class="flex w-full items-center gap-3 p-2 text-left hover:bg-surface disabled:opacity-50"
-                      class:bg-surface={highlightedIndex === i}
-                      disabled={submitting}
-                      onclick={() => pickGuess(r)}
-                    >
-                      <span class="min-w-0 flex-1">
-                        <span class="block truncate font-medium">{r.title}</span>
-                        <span
-                          class="block truncate text-sm text-text-secondary"
-                        >
-                          {r.artist}
-                        </span>
-                      </span>
-                    </button>
+                  <li
+                    role="option"
+                    id="gr{i}"
+                    tabindex="-1"
+                    aria-selected={highlightedIndex === i}
+                    aria-disabled={submitting}
+                    onclick={() => {
+                      if (!submitting) pickGuess(r);
+                    }}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter' && !submitting) pickGuess(r);
+                    }}
+                  >
+                    <span class="opt">
+                      <span class="t">{r.title}</span>
+                      <span class="a">{r.artist}</span>
+                    </span>
+                    <span class="kbd"><Icon name="enter" size="sm" />Guess</span>
                   </li>
                 {/each}
               </ul>
-            {/if}
-            {#if lastResult && !lastResult.correct}
-              <p class="text-sm text-warning">Not quite — bracket advanced.</p>
-            {/if}
-            {#if error}
-              <p class="text-sm text-danger">{error}</p>
-            {/if}
-            <button
-              type="button"
-              class="btn-ghost w-full"
-              disabled={submitting}
-              onclick={skip}
-            >
-              Skip →
-            </button>
-          </div>
-        {/if}
+              {#if searchResults.length > 0}
+                <div class="lb-foot">
+                  <span><kbd>↑</kbd> <kbd>↓</kbd> to move · <kbd>Enter</kbd> to guess</span>
+                  <span class="num"
+                    >{searchResults.length}
+                    {searchResults.length === 1 ? 'result' : 'results'}</span
+                  >
+                </div>
+              {/if}
+              {#if error}
+                <p class="field-err" role="alert"><Icon name="alert" size="sm" />{error}</p>
+              {/if}
+            </section>
+
+            <div class="skiprow">
+              <span class="muted skip-note">Every wrong guess or skip unlocks a longer clip.</span>
+              <button type="button" class="btn btn-line" disabled={submitting} onclick={skip}>
+                <Icon name="skip" size="sm" />{nextBracketSec !== null
+                  ? `Skip to ${nextBracketSec} s`
+                  : 'Give up'}
+              </button>
+            </div>
+          {/if}
+        </div>
       {/if}
     </div>
-  </div>
+  </main>
 {:else}
-  <div class="card text-center text-text-secondary">
-    <p>Setting up the next round…</p>
-  </div>
+  <main class="wrap">
+    <div class="round">
+      <div class="disc-a">
+        <Record
+          brackets={roomData.settings.guess_brackets_seconds}
+          mode="setup"
+          centre="Up next"
+          centre2="GET READY"
+          label="Setting up the next round"
+        />
+      </div>
+      <div class="deck">
+        <span class="muted">The clip loads for everyone at the same moment.</span>
+      </div>
+      <div class="side" role="status">
+        <h2 class="setup-h">Setting up the next round…</h2>
+        <p class="muted setup-p">Get your guessing hand ready.</p>
+        <div class="indet"><i></i></div>
+      </div>
+    </div>
+  </main>
 {/if}
+
+{#snippet attemptList()}
+  <ol class="attempts">
+    {#each myAttempts as a, i (i)}
+      {@const k = attemptKind(a)}
+      <li class="att {k}" class:new={i === myAttempts.length - 1}>
+        <span class="b">{brackets[a.bracket_index]} s</span>
+        <span class="g" title={k === 'skip' ? 'Skipped' : (a.guess_text ?? '')}
+          >{k === 'skip' ? 'Skipped' : a.guess_text}</span
+        >
+        <span class="o">
+          {#if k === 'wrong'}<Icon name="x" size="sm" />wrong
+          {:else if k === 'skip'}<Icon name="skip" size="sm" />skipped
+          {:else if k === 'hint'}right {roomData.settings.hint_field === 'album' ? 'album' : 'artist'}
+          {:else}<Icon name="check" size="sm" />correct{/if}
+        </span>
+      </li>
+    {/each}
+  </ol>
+{/snippet}
+
+<style>
+  .grow {
+    flex: 1;
+  }
+  .gap-t {
+    margin-top: 8px;
+  }
+  .att-h {
+    font-size: 1rem;
+    margin-bottom: 8px;
+  }
+  .att-n {
+    font-weight: 500;
+  }
+  .empty {
+    font-size: 0.9375rem;
+    padding: 8px 0;
+  }
+  .skip-note {
+    font-size: 0.9375rem;
+  }
+  .deck-note {
+    font-size: 0.875rem;
+  }
+  .meta-row .of {
+    font-weight: 500;
+  }
+  .lb.none {
+    display: none;
+  }
+  .lb .opt {
+    min-width: 0;
+  }
+  .lb li[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.6;
+  }
+  .sect-h.flush {
+    margin-bottom: 0;
+  }
+  .sect-h.thin {
+    border-bottom-width: 2px;
+  }
+  .sm-h {
+    font-size: 1.125rem;
+  }
+  .spec-h {
+    font-size: 2rem;
+    margin-bottom: 12px;
+  }
+  .spec-p {
+    font-size: 1.125rem;
+    max-width: 40ch;
+  }
+  .spec-board {
+    font-size: 1rem;
+  }
+  .spec-board td.spec-rk {
+    width: 2.5rem;
+    font-weight: 700;
+    padding-left: 0;
+  }
+  .spec-nm {
+    font-weight: 600;
+  }
+  .spec-board td.spec-pt {
+    font-weight: 700;
+    padding-right: 0;
+  }
+  .setup-h {
+    font-size: 2.25rem;
+  }
+  .setup-p {
+    font-size: 1.125rem;
+  }
+</style>

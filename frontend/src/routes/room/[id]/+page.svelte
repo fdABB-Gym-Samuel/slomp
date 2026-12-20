@@ -10,8 +10,20 @@
   import SelectingPhase from '$lib/components/SelectingPhase.svelte';
   import PlayingPhase from '$lib/components/PlayingPhase.svelte';
   import ResultsPhase from '$lib/components/ResultsPhase.svelte';
+  import Icon from '$lib/components/Icon.svelte';
 
   let connectError = $state<string | null>(null);
+  // Name/code of the room being joined (from the REST lookup) so the
+  // connecting and kicked screens can name it. The ws store clears
+  // `room.room` on kick, so remember the last values we saw.
+  let roomName = $state<string | null>(null);
+  let roomCode = $state<string | null>(null);
+  $effect(() => {
+    if (room.room) {
+      roomName = room.room.name;
+      roomCode = room.room.code;
+    }
+  });
 
   onMount(async () => {
     if (!auth.user) {
@@ -28,6 +40,8 @@
     }
     try {
       const existing = await api.getRoom(id);
+      roomName = existing.name;
+      roomCode = existing.code;
       const isMember = existing.players.some((p) => p.user.id === auth.user!.id);
       if (!isMember) {
         // The user has a session but isn't in this room. Send them home to
@@ -51,19 +65,56 @@
   });
 </script>
 
-<div class="mx-auto max-w-5xl space-y-6 p-6 md:p-10">
+{#snippet plainBand(code: string | null)}
+  <header class="band plain">
+    <div class="wrap band-in" style="grid-template-columns:auto 1fr auto">
+      <a class="wordmark" href="/">slomp</a><span></span>
+      {#if code}<span class="cat muted">SLOMP-{code}</span>{/if}
+    </div>
+  </header>
+{/snippet}
+
+<!-- Phase components render their own <main class="wrap"> (the lobby's is a
+     tabpanel followed by the sticky save bar), so this only stacks the band
+     above them. -->
+<div class="screen on">
   {#if room.kickedSelf}
-    <div class="card space-y-4">
-      <h2 class="text-lg font-semibold">You were removed from the room</h2>
-      <p class="text-sm text-text-secondary">
-        The room leader kicked you. You can join another room from the home page.
-      </p>
-      <button class="btn-primary" onclick={() => goto('/')}>Back to home</button>
+    {@render plainBand(null)}
+    <div class="center">
+      <div class="status-plate">
+        <h2>You were removed from the room</h2>
+        <p>
+          The room leader kicked you{roomName ? ` from ${roomName}` : ''}. You can
+          join another room from the home page.
+        </p>
+        <button type="button" class="btn btn-lg btn-cream" onclick={() => goto('/')}>
+          <Icon name="back" size="sm" />Back to home
+        </button>
+      </div>
     </div>
   {:else if connectError}
-    <p class="text-danger">{connectError}</p>
+    {@render plainBand(roomCode)}
+    <div class="center">
+      <div class="status-plate" role="alert">
+        <h2>Couldn't connect to room</h2>
+        <p class="field-err"><Icon name="alert" size="sm" />{connectError}</p>
+        <button type="button" class="btn btn-lg btn-cream" onclick={() => goto('/')}>
+          <Icon name="back" size="sm" />Back to home
+        </button>
+      </div>
+    </div>
   {:else if !room.room}
-    <p class="text-text-muted">Connecting to room…</p>
+    {@render plainBand(roomCode)}
+    <div class="center">
+      <div class="status-plate" role="status">
+        <h2>Connecting to room…</h2>
+        <p>
+          {#if roomName}Joining <b class="rn">{roomName}</b>.{' '}{/if}This usually takes a
+          second.
+        </p>
+        <div class="indet"><i></i></div>
+      </div>
+    </div>
   {:else}
     <RoomHeader roomData={room.room} />
 
@@ -78,3 +129,15 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .rn {
+    color: var(--cream);
+  }
+  .status-plate .field-err {
+    font-size: 1.125rem;
+    margin-top: 0;
+    margin-bottom: calc(4 * var(--m));
+    color: var(--cherry-t);
+  }
+</style>

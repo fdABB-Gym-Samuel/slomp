@@ -5,6 +5,7 @@
   import { auth } from '$lib/auth.svelte';
   import { wsBase } from '$lib/url';
   import type { PublicRoom, RoomStatus } from '$lib/types';
+  import Icon from '$lib/components/Icon.svelte';
 
   type ModalAction =
     | { kind: 'create' }
@@ -25,12 +26,36 @@
   let modalSubmitting = $state(false);
   let modalError = $state<string | null>(null);
 
+  // Status ink chips keep their own colours on the home table: they label
+  // rooms, not the current phase.
   const STAGE_BADGE: Record<RoomStatus, { label: string; cls: string }> = {
-    lobby: { label: 'lobby', cls: 'bg-success/20 text-success' },
-    selecting: { label: 'picking', cls: 'bg-accent/20 text-accent' },
-    playing: { label: 'playing', cls: 'bg-warning/20 text-warning' },
-    results: { label: 'results', cls: 'bg-text-muted/20 text-text-secondary' },
+    lobby: { label: 'Lobby', cls: 'lobby' },
+    selecting: { label: 'Picking', cls: 'picking' },
+    playing: { label: 'Playing', cls: 'playing' },
+    results: { label: 'Results', cls: 'results' },
   };
+
+  function songsLabel(r: PublicRoom): string {
+    return r.game_mode === 'random' ? `${r.random_song_count}` : `${r.songs_per_player} each`;
+  }
+
+  function songsLabelLong(r: PublicRoom): string {
+    if (r.game_mode === 'random') {
+      return `${r.random_song_count} ${r.random_song_count === 1 ? 'song' : 'songs'}`;
+    }
+    return `${r.songs_per_player} ${r.songs_per_player === 1 ? 'song' : 'songs'} each`;
+  }
+
+  function onCodeInput(e: Event) {
+    joinCode = (e.currentTarget as HTMLInputElement).value.toUpperCase();
+  }
+
+  function onModalKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !modalSubmitting) {
+      e.preventDefault();
+      closeModal();
+    }
+  }
 
   // Tick `now` once a second so the public-rooms cleanup countdown updates.
   // Only runs while at least one room is in the cleanup window — otherwise
@@ -64,7 +89,7 @@
     if (modal === null) return;
     const name = modalUsername.trim();
     if (name.length < 3 || name.length > 32) {
-      modalError = 'name must be 3–32 characters';
+      modalError = 'Name must be 3–32 characters.';
       return;
     }
     modalSubmitting = true;
@@ -204,166 +229,216 @@
   onDestroy(closeLobbyWs);
 </script>
 
-<div class="mx-auto max-w-2xl p-8">
-  <header class="mb-12">
-    <h1 class="text-4xl font-bold tracking-tight text-accent">slomp</h1>
-  </header>
-
-  <div class="grid gap-6 md:grid-cols-2">
-    <div class="card">
-      <h2 class="text-xl font-semibold">Create a room</h2>
-      <p class="mt-1 mb-6 text-sm text-text-secondary">
-        Start a new game and invite friends with the room code.
-      </p>
-      <button class="btn-primary w-full" onclick={startCreate}>
-        Create room
-      </button>
-    </div>
-
-    <div class="card">
-      <h2 class="text-xl font-semibold">Join a room</h2>
-      <p class="mt-1 mb-6 text-sm text-text-secondary">
-        Got a code from a friend? Drop it in below.
-      </p>
-      <form class="space-y-3" onsubmit={startJoinByCode}>
-        <input
-          class="input uppercase tracking-widest"
-          placeholder="ABC123"
-          bind:value={joinCode}
-          maxlength="8"
-        />
-        <button class="btn-secondary w-full" disabled={!joinCode.trim()}>
-          Join
-        </button>
-      </form>
-    </div>
-  </div>
-
-  {#if error}
-    <p class="mt-6 text-sm text-danger">{error}</p>
-  {/if}
-
-  <section class="mt-12">
-    <div class="mb-4 flex items-baseline justify-between">
-      <h2 class="text-xl font-semibold">Public rooms</h2>
-      <button
-        type="button"
-        class="btn-ghost text-xs"
-        onclick={loadPublicRooms}
-        disabled={publicLoading}
-      >
-        {publicLoading ? 'Refreshing…' : 'Refresh'}
-      </button>
-    </div>
-
-    {#if publicError}
-      <p class="mb-3 text-sm text-danger">{publicError}</p>
-    {/if}
-
-    {#if publicRooms === null && !publicError}
-      <p class="text-sm text-text-muted">Loading…</p>
-    {:else if publicRooms && publicRooms.length === 0}
-      <div class="card text-center text-sm text-text-muted">
-        No public rooms right now. Create one and toggle "Public" in the lobby
-        to let others find it here.
+<div class="screen on">
+  <main class="wrap home">
+    <section class="home-top">
+      <div class="home-mast">
+        <div>
+          <h1 class="big">slomp</h1>
+          <p class="lede">Hear half a second. Name the song before your friends do.</p>
+        </div>
       </div>
-    {:else if publicRooms}
-      <ul class="space-y-2">
-        {#each publicRooms as room (room.id)}
-          <li class="card flex items-center justify-between gap-4 py-4">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <p class="truncate font-medium text-text-primary">
-                  {room.name ?? 'Untitled room'}
-                </p>
-                <span class="badge {STAGE_BADGE[room.status].cls}">
-                  {STAGE_BADGE[room.status].label}
-                </span>
-                {#if room.game_mode === 'random'}
-                  <span class="badge bg-accent/20 text-accent">random</span>
-                {:else}
-                  <span class="badge bg-text-muted/20 text-text-secondary">classic</span>
-                {/if}
-              </div>
-              <p class="mt-1 text-xs text-text-muted">
-                hosted by <span class="text-text-secondary">{room.leader_username}</span>
-                · {room.player_count}
-                {room.player_count === 1 ? 'player' : 'players'}
-                {#if room.game_mode === 'random'}
-                  · {room.random_song_count}
-                  {room.random_song_count === 1 ? 'song' : 'songs'}
-                {:else}
-                  · {room.songs_per_player}
-                  {room.songs_per_player === 1 ? 'song' : 'songs'} each
-                {/if}
-              </p>
-              {#if room.cleanup_at}
-                <p class="mt-1 text-xs text-danger">
-                  empty — closes in {cleanupSeconds(room.cleanup_at)}s unless someone joins
-                </p>
-              {/if}
-              {#if room.joins_as_spectator}
-                <p class="mt-1 text-xs text-text-muted">
-                  game in progress — you'll spectate until the next game
-                </p>
-              {/if}
-            </div>
-            <button
-              type="button"
-              class="btn-secondary text-sm"
-              onclick={() => startJoinPublic(room.id)}
-            >
-              {room.joins_as_spectator ? 'Spectate' : 'Join'}
+      <div class="home-act">
+        <div class="home-create">
+          <h2>New room</h2>
+          <p>Start a new game and invite friends with the room code.</p>
+          <div>
+            <button type="button" class="btn btn-lg btn-ink" onclick={startCreate}>
+              <Icon name="plus" />Create room
             </button>
-          </li>
-        {/each}
-      </ul>
+          </div>
+        </div>
+        <form class="home-join" onsubmit={startJoinByCode}>
+          <h2>Join with a code</h2>
+          <p class="muted">Got a code from a friend? Drop it in below.</p>
+          <div class="join-row">
+            <label class="sr" for="jc">Room code</label>
+            <input
+              id="jc"
+              class="input code-in"
+              maxlength="8"
+              placeholder="ABC123"
+              autocomplete="off"
+              value={joinCode}
+              oninput={onCodeInput}
+            />
+            <button class="btn btn-cream" type="submit" disabled={!joinCode.trim()}>Join</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    {#if error}
+      <p class="field-err" role="alert"><Icon name="alert" size="sm" />{error}</p>
     {/if}
-  </section>
+
+    <section aria-labelledby="pr">
+      <div class="sect-h">
+        <h2 id="pr">
+          Public rooms
+          {#if publicRooms !== null}
+            <span class="cat muted live">
+              {publicRooms.length === 0 ? 'Live · none open' : `Live · ${publicRooms.length} open`}
+            </span>
+          {/if}
+        </h2>
+        <button
+          type="button"
+          class="btn btn-sm btn-line"
+          onclick={loadPublicRooms}
+          disabled={publicLoading}
+        >
+          <Icon name="refresh" size="sm" />{publicLoading ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </div>
+
+      {#if publicError}
+        <p class="field-err pub-err" role="alert"><Icon name="alert" size="sm" />{publicError}</p>
+      {/if}
+
+      {#if publicRooms === null && !publicError}
+        <div class="loading" role="status">
+          <p class="muted">Loading public rooms…</p>
+          <div class="indet"><i></i></div>
+        </div>
+      {:else if publicRooms && publicRooms.length === 0}
+        <div class="empty">
+          <h3>No public rooms right now</h3>
+          <p>Create one and toggle “Public” in the lobby to let others find it here.</p>
+          <div class="empty-act">
+            <button type="button" class="btn btn-cream" onclick={startCreate}>
+              <Icon name="plus" />Create room
+            </button>
+          </div>
+        </div>
+      {:else if publicRooms}
+        <table class="rooms">
+          <thead>
+            <tr>
+              <th>Room</th>
+              <th>Status</th>
+              <th>Mode</th>
+              <th>Host</th>
+              <th class="n">Players</th>
+              <th class="n">Songs</th>
+              <th class="n"><span class="sr">Action</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each publicRooms as room (room.id)}
+              {@const mode = room.game_mode === 'random' ? 'Random' : 'Classic'}
+              <tr>
+                <td class="c-name">
+                  <div class="r-name">{room.name ?? 'Untitled room'}</div>
+                  {#if room.joins_as_spectator}
+                    <div class="r-note">
+                      <Icon name="eye" size="sm" />Game in progress — you'll spectate until the next game
+                    </div>
+                  {/if}
+                  {#if room.cleanup_at}
+                    <div class="r-note warn">
+                      <Icon name="clock" size="sm" /><span
+                        >Empty — closes in <span class="num">{cleanupSeconds(room.cleanup_at)}</span> s
+                        unless someone joins</span
+                      >
+                    </div>
+                  {/if}
+                </td>
+                <td class="c-status">
+                  <span class="ink {STAGE_BADGE[room.status].cls}">{STAGE_BADGE[room.status].label}</span>
+                </td>
+                <td class="c-mode">{mode}</td>
+                <td class="c-host">
+                  {#if room.leader_username}{room.leader_username}{:else}<span class="muted">No host</span>{/if}
+                </td>
+                <td class="n">{room.player_count}</td>
+                <td class="n">{songsLabel(room)}</td>
+                <td class="c-meta-sm">
+                  {mode} · {room.player_count}
+                  {room.player_count === 1 ? 'player' : 'players'} · {songsLabelLong(room)}
+                </td>
+                <td class="a">
+                  <button
+                    type="button"
+                    class="btn btn-sm {room.joins_as_spectator ? 'btn-line' : 'btn-cream'}"
+                    onclick={() => startJoinPublic(room.id)}
+                  >
+                    {#if room.joins_as_spectator}<Icon name="eye" size="sm" />Spectate{:else}Join{/if}
+                  </button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+    </section>
+  </main>
 </div>
 
 {#if modal !== null}
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    class="scrim"
     role="dialog"
     aria-modal="true"
+    aria-labelledby="nd-t"
+    tabindex="-1"
+    onkeydown={onModalKeydown}
   >
-    <div class="card w-full max-w-sm">
-      <h2 class="mb-2 text-lg font-semibold">Pick a name</h2>
-      <p class="mb-4 text-sm text-text-secondary">
-        This is how other players will see you in the room.
-      </p>
-      <form onsubmit={submitModal} class="space-y-3">
+    <form class="dialog" data-phase="lobby" onsubmit={submitModal}>
+      <div class="dialog-h"><h2 id="nd-t">Pick a name</h2></div>
+      <div class="dialog-b">
+        <p class="nd-lede">This is how other players will see you in the room.</p>
+        <label class="label" for="nm">Your name</label>
         <!-- svelte-ignore a11y_autofocus -->
         <input
+          id="nm"
           class="input"
+          class:err={modalError !== null}
           bind:value={modalUsername}
           placeholder="your name"
           minlength="3"
           maxlength="32"
           autocomplete="off"
+          aria-invalid={modalError !== null ? 'true' : undefined}
+          aria-describedby={modalError !== null ? 'nm-e' : 'nm-h'}
           autofocus
         />
         {#if modalError}
-          <p class="text-sm text-danger">{modalError}</p>
+          <p class="field-err" id="nm-e"><Icon name="alert" size="sm" />{modalError}</p>
+        {:else}
+          <p class="hint" id="nm-h">3–32 characters. You can rename yourself in the lobby.</p>
         {/if}
-        <div class="flex justify-end gap-2">
-          <button
-            type="button"
-            class="btn-ghost"
-            onclick={closeModal}
-            disabled={modalSubmitting}
-          >
-            Cancel
-          </button>
-          <button
-            class="btn-primary"
-            disabled={modalSubmitting || !modalUsername.trim()}
-          >
-            {modalSubmitting ? 'Joining…' : 'Continue'}
-          </button>
-        </div>
-      </form>
-    </div>
+      </div>
+      <div class="dialog-f">
+        <button type="button" class="btn btn-line" onclick={closeModal} disabled={modalSubmitting}>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="btn btn-phase"
+          disabled={modalSubmitting || !modalUsername.trim()}
+        >
+          {modalSubmitting ? 'Joining…' : 'Continue'}
+        </button>
+      </div>
+    </form>
   </div>
 {/if}
+
+<style>
+  .live {
+    margin-left: 12px;
+  }
+  .pub-err {
+    margin: 0 0 calc(2 * var(--m));
+  }
+  .loading {
+    padding: calc(2 * var(--m)) 0;
+  }
+  .empty-act {
+    margin-top: calc(3 * var(--m));
+  }
+  .nd-lede {
+    margin-bottom: calc(2 * var(--m));
+  }
+</style>

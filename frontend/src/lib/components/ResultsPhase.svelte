@@ -3,6 +3,7 @@
   import { auth } from '$lib/auth.svelte';
   import { room } from '$lib/ws.svelte';
   import type { Room, ScoreboardEntry } from '$lib/types';
+  import Icon from './Icon.svelte';
 
   let { roomData }: { roomData: Room } = $props();
 
@@ -40,48 +41,162 @@
     }
   }
 
-  const medals = ['🥇', '🥈', '🥉'];
+  const meId = $derived(auth.user?.id ?? '');
+  const winner = $derived(scoreboard?.[0] ?? null);
+  const maxScore = $derived(Math.max(1, ...(scoreboard ?? []).map((e) => e.score)));
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  const isSpectator = (id: string) =>
+    roomData.players.find((p) => p.user.id === id)?.spectating ?? false;
+
+  // Text running round the winner roundel.
+  const ringText = $derived(
+    winner
+      ? [
+          'WINNER',
+          roomData.name?.toUpperCase(),
+          roomData.code ? `SLOMP-${roomData.code}` : null,
+          `${fmt(winner.score)} PTS`,
+          'SIDE A',
+        ]
+          .filter(Boolean)
+          .join(' · ') + ' ·'
+      : ''
+  );
+  // Shrink the winner's name so long usernames stay inside the label.
+  const nameSize = $derived(
+    winner ? Math.min(64, 290 / (0.56 * Math.max(1, winner.user.username.length))) : 64
+  );
 </script>
 
-<div class="mx-auto max-w-2xl">
-  <div class="card">
-    <h2 class="text-center text-2xl font-bold text-accent">Final results</h2>
-    {#if !scoreboard}
-      <p class="mt-6 text-center text-text-muted">Loading…</p>
-    {:else}
-      <ol class="mt-8 space-y-2">
-        {#each scoreboard as entry, i (entry.user.id)}
-          <li
-            class="flex items-center justify-between rounded-md border border-border p-3"
-            class:bg-secondary={i === 0}
-            class:text-bg={i === 0}
-          >
-            <span class="flex items-center gap-3">
-              <span class="text-xl">{medals[i] ?? `#${i + 1}`}</span>
-              <span class="font-medium">{entry.user.username}</span>
-            </span>
-            <span class="font-mono text-lg font-bold">{entry.score}</span>
-          </li>
-        {/each}
-      </ol>
-    {/if}
-
+<main class="wrap">
+  {#if !scoreboard}
+    <p class="muted" role="status">Loading…</p>
     {#if error}
-      <p class="mt-4 text-sm text-danger">{error}</p>
+      <p class="field-err" role="alert"><Icon name="alert" size="sm" />{error}</p>
     {/if}
+  {:else}
+    <div class="final">
+      {#if winner}
+        <div class="winner">
+          <svg
+            viewBox="0 0 440 440"
+            role="img"
+            aria-label="Winner: {winner.user.username}, {fmt(winner.score)} points"
+          >
+            <defs>
+              <path
+                id="wtp"
+                d="M220 220 m-196 0 a196 196 0 1 1 392 0 a196 196 0 1 1 -392 0"
+              />
+            </defs>
+            <circle cx="220" cy="220" r="220" fill="var(--tangerine)" />
+            <circle cx="220" cy="220" r="212" fill="none" stroke="var(--ink)" stroke-width="1" />
+            <circle cx="220" cy="220" r="180" fill="none" stroke="var(--ink)" stroke-width="1" />
+            <text font-size="14" font-weight="600" letter-spacing="3" fill="var(--ink)"
+              ><textPath href="#wtp" textLength="1220" lengthAdjust="spacing">{ringText}</textPath
+              ></text
+            >
+            <circle cx="220" cy="220" r="164" fill="none" stroke="var(--ink)" stroke-width="10" />
+            <circle cx="220" cy="220" r="148" fill="none" stroke="var(--ink)" stroke-width="1" />
+            <text
+              x="220"
+              y="236"
+              text-anchor="middle"
+              font-size={nameSize}
+              font-weight="700"
+              fill="var(--ink)"
+              letter-spacing="-2">{winner.user.username}</text
+            >
+            <text
+              x="220"
+              y="278"
+              text-anchor="middle"
+              font-size="22"
+              font-weight="600"
+              fill="var(--ink)"
+              class="tnum">{fmt(winner.score)} pts</text
+            >
+          </svg>
+        </div>
+      {/if}
+      <section aria-labelledby="fr">
+        <div class="sect-h fr-h">
+          <h2 id="fr">Final results</h2>
+          <span class="side"
+            >{scoreboard.length} {scoreboard.length === 1 ? 'player' : 'players'}</span
+          >
+        </div>
+        <table class="board">
+          <thead>
+            <tr><th class="rk-h">#</th><th>Player</th><th class="r">Points</th></tr>
+          </thead>
+          <tbody>
+            {#each scoreboard as entry, i (entry.user.id)}
+              {@const isMe = entry.user.id === meId}
+              <tr class:first={i === 0} class:me={isMe}>
+                <td class="rk">{i + 1}</td>
+                <td>
+                  <div class="nm">
+                    {entry.user.username}
+                    {#if isMe}<span class="tag you">you</span>{/if}
+                    {#if isSpectator(entry.user.id)}<span class="tag">spectated</span>{/if}
+                  </div>
+                  <div class="bar">
+                    <i style="width:{((Math.max(0, entry.score) / maxScore) * 100).toFixed(1)}%"></i>
+                  </div>
+                </td>
+                <td class="r pt">{fmt(entry.score)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if error}
+          <p class="field-err" role="alert"><Icon name="alert" size="sm" />{error}</p>
+        {/if}
+        <div class="after">
+          {#if isLeader}
+            <button
+              type="button"
+              class="btn btn-lg btn-phase"
+              data-phase="results"
+              onclick={restart}
+              disabled={restarting}
+            >
+              <Icon name="refresh" size="sm" />{restarting
+                ? 'Resetting…'
+                : 'Play again (back to lobby)'}
+            </button>
+          {:else}
+            <p class="muted wait">Waiting for the leader to start a new round…</p>
+          {/if}
+        </div>
+      </section>
+    </div>
+  {/if}
+</main>
 
-    {#if isLeader}
-      <button
-        class="btn-secondary mt-8 w-full"
-        onclick={restart}
-        disabled={restarting}
-      >
-        {restarting ? 'Resetting…' : 'Play again (back to lobby)'}
-      </button>
-    {:else}
-      <p class="mt-8 text-center text-sm text-text-muted">
-        Waiting for the leader to start a new round…
-      </p>
-    {/if}
-  </div>
-</div>
+<style>
+  .fr-h {
+    border: 0;
+    padding-bottom: 4px;
+    margin-bottom: 12px;
+  }
+  .fr-h h2 {
+    font-size: 2rem;
+  }
+  .rk-h {
+    width: 3.5rem;
+  }
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  .wait {
+    font-size: 1.0625rem;
+  }
+  .board .nm {
+    display: flex;
+    align-items: center;
+    gap: var(--m);
+    flex-wrap: wrap;
+  }
+</style>

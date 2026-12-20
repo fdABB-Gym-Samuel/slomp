@@ -3,6 +3,7 @@
   import { APIError } from '$lib/api';
   import { getArtists, searchArtists } from '$lib/deezer';
   import type { ArtistSummary } from '$lib/types';
+  import Icon from './Icon.svelte';
 
   let {
     selected = $bindable(),
@@ -108,88 +109,147 @@
 </script>
 
 <div>
-  <p class="label mb-1">Required artists (track must be by one of these)</p>
+  {#if readonly}
+    <span class="label">Required artists</span>
+  {:else}
+    <label class="label" for="artist-search">Required artists</label>
+  {/if}
 
-  {#if selected.length > 0}
-    <div class="mb-2 flex flex-wrap gap-2">
+  {#if readonly && selected.length === 0}
+    <p class="muted any">Any artist allowed.</p>
+  {:else}
+    <div class="ms" class:ro={readonly}>
       {#each selected as id (id)}
         {@const a = cache[id]}
-        {#if readonly}
-          <span class="badge bg-accent/20 text-accent inline-flex items-center gap-1">
-            {#if a?.image_url}
-              <img src={a.image_url} alt="" class="h-4 w-4 rounded-full" />
-            {/if}
-            {a?.name ?? id.slice(0, 8)}
-          </span>
-        {:else}
-          <button
-            type="button"
-            class="badge bg-accent/20 text-accent hover:bg-accent/30 inline-flex items-center gap-1"
-            onclick={() => remove(id)}
-          >
-            {#if a?.image_url}
-              <img src={a.image_url} alt="" class="h-4 w-4 rounded-full" />
-            {/if}
-            {a?.name ?? id.slice(0, 8)}
-            <span class="ml-1 text-xs">×</span>
-          </button>
-        {/if}
+        {@const name = a?.name ?? id.slice(0, 8)}
+        <span class="chip" class:ro={readonly}>
+          {name}
+          {#if !readonly}
+            <button type="button" aria-label="Remove {name}" onclick={() => remove(id)}>
+              <Icon name="x" size="sm" />
+            </button>
+          {/if}
+        </span>
       {/each}
+      {#if !readonly}
+        <input
+          id="artist-search"
+          placeholder="Search an artist…"
+          autocomplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={results.length > 0}
+          aria-controls="artist-results"
+          aria-activedescendant={results.length > 0 ? `artist-opt-${highlightedIndex}` : undefined}
+          bind:value={query}
+          oninput={onInput}
+          onkeydown={onSearchKeyDown}
+        />
+      {/if}
     </div>
-  {:else if readonly}
-    <p class="text-sm text-text-muted">Any artist allowed.</p>
   {/if}
 
   {#if !readonly}
-  <input
-    class="input text-sm"
-    placeholder="search Deezer for an artist…"
-    bind:value={query}
-    oninput={onInput}
-    onkeydown={onSearchKeyDown}
-  />
+    {#if searching}
+      <p class="hint" aria-live="polite">Searching…</p>
+    {/if}
 
-  {#if searching}
-    <p class="mt-2 text-xs text-text-muted">searching…</p>
-  {/if}
+    {#if error}
+      <p class="field-err" role="alert"><Icon name="alert" size="sm" />{error}</p>
+    {/if}
 
-  {#if error}
-    <p class="mt-2 text-xs text-danger">{error}</p>
+    {#if results.length > 0}
+      <ul bind:this={resultListEl} id="artist-results" class="results" role="listbox" aria-label="Artists">
+        {#each results as a, i (a.id)}
+          {@const added = selected.includes(a.id)}
+          <li id="artist-opt-{i}" role="option" aria-selected={highlightedIndex === i}>
+            <button
+              type="button"
+              tabindex="-1"
+              class:hl={highlightedIndex === i}
+              disabled={added}
+              onclick={() => add(a)}
+            >
+              {#if a.image_url}
+                <img src={a.image_url} alt="" width="32" height="32" />
+              {:else}
+                <span class="ph"></span>
+              {/if}
+              <span class="nm">{a.name}</span>
+              {#if added}
+                <span class="st"><Icon name="check" size="sm" />added</span>
+              {:else}
+                <Icon name="plus" size="sm" />
+              {/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
-
-  {#if results.length > 0}
-    <ul
-      bind:this={resultListEl}
-      class="mt-2 max-h-48 overflow-y-auto overflow-x-hidden rounded-md border border-border bg-surface-raised"
-    >
-      {#each results as a, i (a.id)}
-        <li>
-          <button
-            type="button"
-            class="flex w-full items-center gap-3 p-2 text-left hover:bg-surface"
-            class:bg-surface={highlightedIndex === i}
-            disabled={selected.includes(a.id)}
-            onclick={() => add(a)}
-          >
-            {#if a.image_url}
-              <img
-                src={a.image_url}
-                alt=""
-                class="h-8 w-8 flex-shrink-0 rounded-full"
-              />
-            {:else}
-              <div class="h-8 w-8 flex-shrink-0 rounded-full bg-surface"></div>
-            {/if}
-            <span class="min-w-0 flex-1 truncate text-sm">{a.name}</span>
-            {#if selected.includes(a.id)}
-              <span class="text-xs text-success">added</span>
-            {:else}
-              <span class="text-xs text-text-muted">+</span>
-            {/if}
-          </button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  {/if}
+  <p class="hint">Picks must be by one of these artists. Leave empty to allow anyone.</p>
 </div>
+
+<style>
+  .any {
+    font-size: 0.9375rem;
+  }
+  .results {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 4px;
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border: 2px solid var(--rule-2);
+    border-radius: 4px;
+    background: var(--ink-2);
+  }
+  .results button {
+    appearance: none;
+    font: inherit;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: calc(1.5 * var(--m));
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--cream);
+    text-align: left;
+    cursor: pointer;
+  }
+  .results button:hover:not(:disabled),
+  .results button.hl {
+    background: var(--rule);
+  }
+  .results button:disabled {
+    cursor: default;
+    color: var(--cream-2);
+  }
+  .results img,
+  .results .ph {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--rule);
+    object-fit: cover;
+  }
+  .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .st {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.8125rem;
+    color: var(--green-t);
+  }
+</style>

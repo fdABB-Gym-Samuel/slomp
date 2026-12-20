@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, APIError } from '$lib/api';
   import type { RoomPlayer } from '$lib/types';
+  import Icon from './Icon.svelte';
 
   let {
     players,
@@ -76,121 +77,135 @@
   }
 </script>
 
-<ul class="divide-y divide-border">
+<ul class="plist">
   {#each players as p (p.user.id)}
-    <li class="flex items-center justify-between py-2">
-      <div class="flex items-center gap-3">
-        <span
-          class="h-2 w-2 rounded-full {p.connected ? 'bg-success' : 'bg-text-muted'}"
-          title={p.connected ? 'connected' : 'disconnected'}
-        ></span>
-        {#if p.user.id === highlightUserId && editing && roomId}
-          <form onsubmit={submitRename} class="flex items-center gap-2">
+    {@const mine = p.user.id === highlightUserId}
+    <li class:me={mine}>
+      <span
+        class="conn"
+        class:off={!p.connected}
+        title={p.connected ? 'connected' : 'disconnected'}
+      ></span>
+      <span class="sr">{p.connected ? 'connected' : 'disconnected'}</span>
+      <div class="pname">
+        {#if mine && editing && roomId}
+          <form onsubmit={submitRename} class="rename">
+            <label class="sr" for="rename-input">New name</label>
             <!-- svelte-ignore a11y_autofocus -->
             <input
-              class="input h-7 px-2 py-0 text-sm"
+              id="rename-input"
+              class="input"
+              class:err={renameError}
               bind:value={draftName}
               minlength="3"
               maxlength="32"
               autocomplete="off"
               autofocus
+              aria-invalid={renameError ? true : undefined}
+              aria-describedby={renameError ? 'rename-err' : undefined}
               onkeydown={(e) => {
                 if (e.key === 'Escape') cancelEdit();
               }}
             />
             <button
               type="submit"
-              class="btn-ghost px-2 py-0 text-xs"
+              class="btn btn-sm btn-cream"
               disabled={renameSubmitting || !draftName.trim()}
-              title="Save"
             >
-              Save
+              {renameSubmitting ? 'Saving…' : 'Save'}
             </button>
             <button
               type="button"
-              class="btn-ghost px-2 py-0 text-xs"
+              class="btn btn-sm btn-text"
               onclick={cancelEdit}
               disabled={renameSubmitting}
-              title="Cancel"
             >
               Cancel
             </button>
             {#if renameError}
-              <span class="text-xs text-danger">{renameError}</span>
+              <p id="rename-err" class="field-err rename-err" role="alert">
+                <Icon name="alert" size="sm" />{renameError}
+              </p>
             {/if}
           </form>
         {:else}
-          <span
-            class="font-medium"
-            class:text-secondary={p.user.id === highlightUserId}
-          >
-            {p.user.username}
-          </span>
-          {#if p.user.id === highlightUserId && roomId}
+          <span class="n">{p.user.username}</span>
+          {#if mine}
+            <span class="tag you">you</span>
+          {/if}
+          {#if p.user.id === leaderId}
+            <span class="tag lead">leader</span>
+          {/if}
+          {#if p.spectating}
+            <span class="tag" title="Joined mid-game; sits out until the next game">
+              <Icon name="eye" size="sm" />spectating
+            </span>
+          {/if}
+          {#if !p.connected && p.auto_leave_at}
+            <span class="away" title="Auto-leaves the room when this hits 0">
+              <Icon name="wifi" size="sm" />auto-leave in
+              <span class="num">{secondsUntil(p.auto_leave_at)}</span> s
+            </span>
+          {/if}
+          {#if mine && roomId}
             <button
               type="button"
-              class="btn-ghost px-1 py-0 text-xs"
+              class="btn btn-text"
               title="Change name"
               onclick={() => startEdit(p.user.username)}
             >
-              edit
+              <Icon name="pencil" size="sm" />Rename
             </button>
           {/if}
         {/if}
-        {#if p.user.id === leaderId}
-          <span class="badge bg-accent/20 text-accent">leader</span>
-        {/if}
-        {#if p.spectating}
-          <span
-            class="badge bg-text-muted/20 text-text-secondary"
-            title="joined mid-game; sits out until the next game"
-          >
-            spectator
-          </span>
-        {/if}
-        {#if !p.connected && p.auto_leave_at}
-          <span
-            class="text-xs text-danger"
-            title="auto-leaves the room when this hits 0"
-          >
-            kick in {secondsUntil(p.auto_leave_at)}s
-          </span>
-        {/if}
       </div>
-      <div class="flex items-center gap-3 text-sm text-text-secondary">
+      <div class="pact">
         {#if showLeaderActions && p.user.id !== leaderId}
           {#if onPromote}
             <button
               type="button"
-              class="btn-ghost text-xs"
+              class="btn btn-sm btn-line"
               title="Make leader"
+              aria-label="Promote {p.user.username}"
               onclick={() => onPromote?.(p.user.id, p.user.username)}
             >
-              Promote
+              <Icon name="crown" size="sm" /><span class="lbl-sm-hide">Promote</span>
             </button>
           {/if}
           {#if onKick}
             <button
               type="button"
-              class="btn-ghost text-xs text-danger"
+              class="btn btn-sm btn-line"
               title="Kick from room"
+              aria-label="Kick {p.user.username}"
               onclick={() => onKick?.(p.user.id, p.user.username)}
             >
-              Kick
+              <Icon name="kick" size="sm" /><span class="lbl-sm-hide">Kick</span>
             </button>
           {/if}
         {/if}
         {#if showSubmissions && songsPerPlayer}
-          <span
-            class="w-12 text-right tabular-nums"
-            class:text-success={p.songs_submitted >= songsPerPlayer}
-          >
-            {p.songs_submitted} / {songsPerPlayer}
-          </span>
-        {:else}
-          <span class="w-14 text-right tabular-nums">{p.score} pts</span>
+          {#if p.spectating}
+            <span class="muted spec">spectating</span>
+          {:else}
+            {@const done = p.songs_submitted >= songsPerPlayer}
+            <span class="prog" class:done>
+              {#if done}<Icon name="check" size="sm" />{/if}{p.songs_submitted} / {songsPerPlayer}
+              {#if done}<span class="sr">(done)</span>{/if}
+            </span>
+          {/if}
         {/if}
       </div>
     </li>
   {/each}
 </ul>
+
+<style>
+  .rename-err {
+    flex-basis: 100%;
+    margin-top: 0;
+  }
+  .spec {
+    font-size: 0.875rem;
+  }
+</style>

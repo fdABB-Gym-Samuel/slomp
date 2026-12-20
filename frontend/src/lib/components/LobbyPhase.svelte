@@ -1,22 +1,35 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { api, APIError } from '$lib/api';
   import { auth } from '$lib/auth.svelte';
   import { confirmDialog } from '$lib/confirm.svelte';
+  import { lobbyTab } from '$lib/lobbyTab.svelte';
   import type { Room } from '$lib/types';
+  import Icon from './Icon.svelte';
   import PlayerList from './PlayerList.svelte';
-  import SettingsPanel from './SettingsPanel.svelte';
+  import SettingsPanel, { type SettingsChange } from './SettingsPanel.svelte';
 
   let { roomData }: { roomData: Room } = $props();
 
-  type Tab = 'players' | 'settings' | 'start';
-  let activeTab = $state<Tab>('players');
+  // The tabs live in RoomHeader; the active tab is shared via `lobbyTab`.
+  // Start on Players each time the room (re)enters the lobby, as before.
+  onMount(() => {
+    lobbyTab.active = 'players';
+    return () => {
+      lobbyTab.settingsDirty = false;
+    };
+  });
 
   let starting = $state(false);
   let startError = $state<string | null>(null);
   let playerError = $state<string | null>(null);
   let copyHint = $state<string | null>(null);
-  let settingsDirty = $state(false);
+
+  let settingsPanel = $state<SettingsPanel | null>(null);
+  let settingsChanges = $state<SettingsChange[]>([]);
+  let settingsError = $state<string | null>(null);
+  let settingsSaving = $state(false);
 
   let nameDraft = $state('');
   let nameSaving = $state(false);
@@ -30,6 +43,11 @@
     roomData.code
       ? `${$page.url.origin}/room/${roomData.id}?code=${roomData.code}`
       : `${$page.url.origin}/room/${roomData.id}`,
+  );
+  const spectating = $derived(roomData.players.filter((p) => p.spectating).length);
+  const playing = $derived(roomData.players.length - spectating);
+  const leaderName = $derived(
+    roomData.players.find((p) => p.user.id === roomData.leader_id)?.user.username ?? 'The leader',
   );
 
   $effect(() => {
@@ -53,7 +71,8 @@
   }
 
   async function toggleVisibility(e: Event) {
-    const next = (e.currentTarget as HTMLInputElement).checked;
+    const target = e.currentTarget as HTMLInputElement;
+    const next = target.checked;
     visibilitySaving = true;
     visibilityError = null;
     try {
@@ -61,14 +80,14 @@
     } catch (err) {
       visibilityError = err instanceof APIError ? err.message : String(err);
       // Revert checkbox state on failure
-      (e.currentTarget as HTMLInputElement).checked = !next;
+      target.checked = !next;
     } finally {
       visibilitySaving = false;
     }
   }
 
   async function startSelecting() {
-    if (settingsDirty) {
+    if (lobbyTab.settingsDirty) {
       const proceed = await confirmDialog({
         title: 'Discard unsaved settings?',
         body: 'You have unsaved settings changes. Starting now will discard them.',
@@ -76,7 +95,7 @@
         danger: true,
       });
       if (!proceed) {
-        activeTab = 'settings';
+        lobbyTab.active = 'settings';
         return;
       }
     }
@@ -91,6 +110,16 @@
     } finally {
       starting = false;
     }
+  }
+
+  async function discardSettings() {
+    const ok = await confirmDialog({
+      title: 'Discard unsaved settings?',
+      body: 'Your changes will be reset to the saved settings.',
+      confirmLabel: 'Discard',
+      danger: true,
+    });
+    if (ok) settingsPanel?.discard();
   }
 
   async function promote(userId: string, username: string) {
@@ -135,45 +164,61 @@
     }
   }
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'players', label: 'Players' },
-    { id: 'settings', label: 'Settings' },
-    { id: 'start', label: 'Start' },
-  ];
+  const minPlayers = $derived(isRandom ? 1 : 2);
+  const tooFew = $derived(roomData.players.length < minPlayers);
+  const bracketsSpec = $derived(
+    roomData.settings.guess_brackets_seconds.join(' · ') + ' s',
+  );
 </script>
 
-<div class="space-y-6">
-  <nav class="flex gap-2 border-b border-border">
-    {#each tabs as tab (tab.id)}
-      <button
-        type="button"
-        class="flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors {activeTab ===
-        tab.id
-          ? 'border-accent text-accent'
-          : 'border-transparent text-text-secondary hover:text-text-primary'}"
-        onclick={() => (activeTab = tab.id)}
-      >
-        <span>{tab.label}</span>
-        {#if tab.id === 'players'}
-          <span class="text-xs text-text-muted">({roomData.players.length})</span>
-        {/if}
-        {#if tab.id === 'settings' && settingsDirty}
-          <span
-            class="h-2 w-2 rounded-full bg-orange-500"
-            title="unsaved changes"
-            aria-label="unsaved changes"
-          ></span>
-        {/if}
-      </button>
-    {/each}
-  </nav>
+<!-- catalogue roundel: the room code as a catalogue number -->
+{#snippet roundel(size: number, ink: string, print: string)}
+  <svg class="roundel" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+    <circle cx="24" cy="24" r="24" fill={ink} />
+    <circle cx="24" cy="24" r="19" fill="none" stroke={print} stroke-width="1" />
+    <circle cx="24" cy="24" r="15" fill="none" stroke={print} stroke-width="3" />
+    <circle cx="24" cy="24" r="11" fill="none" stroke={print} stroke-width="1" />
+    <circle cx="24" cy="24" r="3" fill={print} />
+  </svg>
+{/snippet}
 
-  <div class:hidden={activeTab !== 'players'}>
-    <div class="grid gap-6 md:grid-cols-[2fr_1fr]">
-      <div class="card min-w-0">
-        <h2 class="mb-3 text-lg font-semibold">
-          Players <span class="text-text-muted">({roomData.players.length})</span>
-        </h2>
+{#snippet specs()}
+  <dl class="specs">
+    <dt>Mode</dt>
+    <dd>{isRandom ? 'Random' : 'Classic'}</dd>
+    <dt>Songs</dt>
+    <dd>
+      {isRandom
+        ? `${roomData.settings.random_song_count} random`
+        : `${roomData.settings.songs_per_player} per player`}
+    </dd>
+    <dt>Brackets</dt>
+    <dd>{bracketsSpec}</dd>
+    <dt>Round limit</dt>
+    <dd>{roomData.settings.round_max_seconds} s</dd>
+    <dt>Players</dt>
+    <dd>{playing}{spectating ? ` + ${spectating} spectating` : ''}</dd>
+  </dl>
+{/snippet}
+
+<!-- The page's <main> doubles as the lobby tab panel (tabs live in RoomHeader). -->
+<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
+<main
+  class="wrap"
+  id="lobby-panel"
+  role="tabpanel"
+  aria-labelledby="lobby-tab-{lobbyTab.active}"
+  data-phase="lobby"
+>
+  <div hidden={lobbyTab.active !== 'players'}>
+    <div class="lobby-grid">
+      <section aria-labelledby="pl-h">
+        <div class="sect-h">
+          <h2 id="pl-h">Players</h2>
+          <span class="side num"
+            >{playing} playing{spectating ? ` · ${spectating} spectating` : ''}</span
+          >
+        </div>
         <PlayerList
           players={roomData.players}
           leaderId={roomData.leader_id}
@@ -184,21 +229,26 @@
           onKick={kick}
         />
         {#if playerError}
-          <p class="mt-3 text-sm text-danger">{playerError}</p>
+          <p class="field-err" role="alert"><Icon name="alert" size="sm" />{playerError}</p>
         {/if}
-      </div>
+      </section>
 
-      <div class="card space-y-4">
-        <div>
-          <p class="text-sm text-text-muted">Room name</p>
+      <aside class="side-stack" aria-label="Room">
+        <section>
+          <div class="sect-h"><h2>Room</h2></div>
           {#if isLeader}
+            <label class="label" for="room-name-input">Room name</label>
             <form
-              class="mt-1 flex items-center gap-2"
-              onsubmit={(e) => { e.preventDefault(); saveName(); }}
+              class="link-row"
+              onsubmit={(e) => {
+                e.preventDefault();
+                saveName();
+              }}
             >
               <input
                 id="room-name-input"
-                class="input flex-1"
+                class="input"
+                class:err={nameError}
                 placeholder="Untitled room"
                 maxlength="64"
                 bind:value={nameDraft}
@@ -206,156 +256,303 @@
                 onblur={saveName}
               />
               {#if (roomData.name ?? '') !== nameDraft.trim()}
-                <button
-                  type="submit"
-                  class="btn-secondary text-xs"
-                  disabled={nameSaving}
-                >
+                <button type="submit" class="btn btn-cream" disabled={nameSaving}>
                   {nameSaving ? 'Saving…' : 'Save'}
                 </button>
               {/if}
             </form>
             {#if nameError}
-              <p class="mt-1 text-xs text-danger">{nameError}</p>
+              <p class="field-err" role="alert"><Icon name="alert" size="sm" />{nameError}</p>
             {/if}
           {:else}
-            <p class="mt-1 text-base text-text-primary">
-              {roomData.name ?? 'Untitled room'}
-            </p>
+            <span class="label">Room name</span>
+            <p class="room-name">{roomData.name ?? 'Untitled room'}</p>
           {/if}
-        </div>
-
-        <div>
-          <label class="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={roomData.is_public}
-              disabled={!isLeader || visibilitySaving}
-              onchange={toggleVisibility}
-            />
-            <span>
-              Public
-              <span class="text-text-muted">— show in the public browser</span>
-            </span>
-          </label>
-          {#if visibilityError}
-            <p class="mt-1 text-xs text-danger">{visibilityError}</p>
-          {/if}
-        </div>
-
-        <hr class="border-border" />
-
-        {#if roomData.code}
-          <div>
-            <p class="text-sm text-text-muted">Join code</p>
-            <div class="mt-1 flex items-center gap-2">
-              <span class="font-mono text-2xl font-bold tracking-widest text-accent">
-                {roomData.code}
-              </span>
-              <button
-                type="button"
-                class="btn-ghost text-xs"
-                onclick={() => copy(roomData.code!, 'Code')}
+          <div class="pub">
+            <label class="switch">
+              <input
+                type="checkbox"
+                checked={roomData.is_public}
+                disabled={!isLeader || visibilitySaving}
+                onchange={toggleVisibility}
+              />
+              <span
+                ><span class="t">Public</span><span class="d"
+                  >Show in the public browser on the home page.</span
+                ></span
               >
-                Copy
+            </label>
+            {#if visibilityError}
+              <p class="field-err" role="alert">
+                <Icon name="alert" size="sm" />{visibilityError}
+              </p>
+            {/if}
+          </div>
+        </section>
+
+        <section class="flood" data-phase="lobby" aria-label="Invite">
+          {#if roomData.code}
+            <div class="cat-code">
+              {@render roundel(64, 'var(--ink)', 'var(--tangerine)')}
+              <div>
+                <span class="sr">Join code</span><span class="code"
+                  ><span class="pre" aria-hidden="true">SLOMP–</span>{roomData.code}</span
+                >
+              </div>
+            </div>
+            <div class="copy-row">
+              <button type="button" class="btn btn-ink" onclick={() => copy(roomData.code!, 'Code')}>
+                <Icon name="copy" size="sm" />Copy code
               </button>
             </div>
-          </div>
-        {:else}
-          <div>
-            <p class="text-sm text-text-muted">Join code</p>
-            <p class="mt-1 text-sm text-text-secondary">
-              None — this room is publicly listed. Anyone signed in can join
-              from the home page browser.
-            </p>
-          </div>
-        {/if}
-
-        <div>
-          <p class="text-sm text-text-muted">
+          {:else}
+            <div class="cat-code">
+              {@render roundel(64, 'var(--ink)', 'var(--tangerine)')}
+              <div>
+                <p class="nocode">
+                  This room is publicly listed. Anyone can join from the home page browser.
+                </p>
+              </div>
+            </div>
+          {/if}
+          <hr class="rule" />
+          <label class="label on-flood" for="ilink">
             {roomData.is_public ? 'Direct link' : 'Invite link (one-click join)'}
-          </p>
-          <div class="mt-1 flex items-center gap-2">
+          </label>
+          <div class="link-row">
             <input
-              class="input flex-1 truncate font-mono text-xs"
+              id="ilink"
+              class="input ink-input"
               readonly
               value={shareLink}
               onclick={(e) => e.currentTarget.select()}
             />
-            <button
-              type="button"
-              class="btn-secondary text-xs"
-              onclick={() => copy(shareLink, 'Link')}
-            >
-              Copy
+            <button type="button" class="btn btn-ink" onclick={() => copy(shareLink, 'Link')}>
+              <Icon name="link" size="sm" />Copy
             </button>
           </div>
           {#if !roomData.is_public}
-            <p class="mt-2 text-xs text-text-muted">
+            <p class="hint strong">
               Friends opening this link will be added to the room automatically.
             </p>
           {/if}
-        </div>
-        {#if copyHint}
-          <p class="text-xs text-success">{copyHint}</p>
-        {/if}
-      </div>
+          <p class="copied" aria-live="polite">{copyHint ?? ''}</p>
+        </section>
+      </aside>
     </div>
   </div>
 
-  <div class:hidden={activeTab !== 'settings'}>
-    <SettingsPanel roomData={roomData} readonly={!isLeader} bind:dirty={settingsDirty} />
+  <!-- Kept mounted while hidden so unsaved edits survive tab switches. -->
+  <div hidden={lobbyTab.active !== 'settings'}>
+    <SettingsPanel
+      bind:this={settingsPanel}
+      {roomData}
+      readonly={!isLeader}
+      bind:dirty={lobbyTab.settingsDirty}
+      bind:changes={settingsChanges}
+      bind:error={settingsError}
+      bind:saving={settingsSaving}
+    />
   </div>
 
-  <div class:hidden={activeTab !== 'start'}>
-    <div class="card space-y-4">
-      <h2 class="text-lg font-semibold">Start the game</h2>
-      {#if isLeader}
-        <p class="text-sm text-text-secondary">
-          {#if isRandom}
-            Random mode: as soon as you start, the server will draw {roomData
-              .settings.random_song_count} popular tracks and the game begins —
-            no song selection phase.
-          {:else}
-            Once you start, players will pick their songs in the next phase.
-            Make sure your settings look right under the Settings tab.
-          {/if}
-        </p>
-        {#if settingsDirty}
-          <div class="rounded-md border border-orange-500/40 bg-orange-500/10 p-3 text-sm text-orange-500">
-            <p class="font-medium">You have unsaved settings changes.</p>
-            <p class="mt-1 text-xs">
-              Save them in the Settings tab first, or starting will discard them.
+  <div hidden={lobbyTab.active !== 'start'}>
+    {#if isLeader}
+      <div class="start">
+        <div class="flood" data-phase="lobby">
+          <div>
+            <h2>Start the game</h2>
+            <p class="start-copy">
+              {#if isRandom}
+                Random mode: as soon as you start, the server draws {roomData.settings
+                  .random_song_count} popular tracks and the game begins — no song selection phase.
+              {:else}
+                Once you start, players pick their songs in the next phase. Make sure your settings
+                look right under the Settings tab.
+              {/if}
             </p>
           </div>
+          <div>
+            {#if tooFew}
+              <button type="button" class="btn btn-lg btn-ink too-few" disabled>
+                Need at least 2 players
+              </button>
+              <p class="hint start-hint">
+                Solo games have no one to guess. Share the {roomData.code ? 'code' : 'link'} to get
+                someone in.
+              </p>
+            {:else}
+              <button
+                type="button"
+                class="btn btn-lg btn-ink"
+                disabled={starting}
+                onclick={startSelecting}
+              >
+                {starting ? 'Starting…' : isRandom ? 'Start the game' : 'Start song selection'}
+                <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"
+                  ><path d="m12 5 7 7-7 7" /><path d="M5 12h14" /></svg
+                >
+              </button>
+            {/if}
+            {#if startError}
+              <p class="start-err" role="alert"><Icon name="alert" size="sm" />{startError}</p>
+            {/if}
+          </div>
+        </div>
+        <div class="aside">
+          {#if lobbyTab.settingsDirty}
+            <div class="warnbox" role="status">
+              <Icon name="alert" />
+              <div>
+                <b>You have unsaved settings changes.</b>
+                <p>Save them in the Settings tab first, or starting will discard them.</p>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-line goto"
+                  onclick={() => (lobbyTab.active = 'settings')}>Go to Settings</button
+                >
+              </div>
+            </div>
+          {/if}
+          <h3 class="game-h">This game</h3>
+          {@render specs()}
+        </div>
+      </div>
+    {:else}
+      <div class="start">
+        <div class="flood" data-phase="lobby">
+          <h2>Waiting for the leader</h2>
+          <p>
+            {leaderName} starts the game. They control when it begins{isRandom
+              ? ' — the game starts as soon as they do.'
+              : " — you'll pick your songs as soon as they do."}
+          </p>
+          <div class="indet on-flood-indet"><i></i></div>
+        </div>
+        <div class="aside">
+          <h3 class="game-h">This game</h3>
+          {@render specs()}
+        </div>
+      </div>
+    {/if}
+  </div>
+</main>
+
+{#if isLeader && lobbyTab.active === 'settings' && (lobbyTab.settingsDirty || settingsError || settingsSaving)}
+  <div class="savebar" role="region" aria-label="Unsaved changes">
+    <div class="wrap">
+      <p class="msg" aria-live="polite">
+        {#if settingsError}
+          <span class="err"><Icon name="alert" size="sm" />{settingsError}</span>
+        {:else if settingsChanges.length > 0}
+          <span class="num">{settingsChanges.length}</span>
+          unsaved change{settingsChanges.length === 1 ? '' : 's'}<span class="lbl-sm-hide">
+            {' · '}
+            {#if settingsChanges.length === 1}
+              {settingsChanges[0].label}{#if settingsChanges[0].detail}{' '}<span class="num"
+                  >{settingsChanges[0].detail}</span
+                >{/if}
+            {:else}
+              {settingsChanges.map((c) => c.label).join(', ')}
+            {/if}
+          </span>
+        {:else}
+          Saving…
         {/if}
-        {#if startError}
-          <p class="text-sm text-danger">{startError}</p>
-        {/if}
-        {@const minPlayers = isRandom ? 1 : 2}
-        {@const tooFew = roomData.players.length < minPlayers}
-        <button
-          class="btn-primary w-full"
-          disabled={starting || tooFew}
-          onclick={startSelecting}
-          title={tooFew
-            ? 'need at least 2 players — solo games have no one to guess'
-            : ''}
-        >
-          {starting
-            ? 'Starting…'
-            : tooFew
-              ? 'Need at least 2 players'
-              : isRandom
-                ? 'Start the game'
-                : 'Start song selection'}
-        </button>
-      {:else}
-        <p class="text-sm text-text-secondary">
-          Waiting for the leader to start the round. They control when the game
-          begins.
-        </p>
-      {/if}
+      </p>
+      <button
+        type="button"
+        class="btn btn-onphase"
+        disabled={settingsSaving}
+        onclick={discardSettings}>Discard</button
+      >
+      <button
+        type="button"
+        class="btn btn-ink"
+        disabled={settingsSaving}
+        onclick={() => settingsPanel?.save()}
+      >
+        <Icon name="check" size="sm" />{settingsSaving ? 'Saving…' : 'Save settings'}
+      </button>
     </div>
   </div>
-</div>
+{/if}
+
+<style>
+  .room-name {
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+  .pub {
+    margin-top: calc(3 * var(--m));
+  }
+  .copy-row {
+    display: flex;
+    gap: var(--m);
+    margin-top: calc(2.5 * var(--m));
+  }
+  .nocode {
+    font-weight: 600;
+    max-width: 36ch;
+  }
+  .rule {
+    border: 0;
+    border-top: 2px solid var(--ink);
+    margin: calc(3 * var(--m)) 0 calc(2.5 * var(--m));
+  }
+  .label.on-flood {
+    color: var(--ink);
+  }
+  .ink-input {
+    background: var(--ink);
+    border-color: var(--ink);
+    min-width: 0;
+  }
+  .hint.strong {
+    font-weight: 500;
+  }
+  .copied {
+    margin-top: var(--m);
+    font-weight: 600;
+    min-height: 1.4em;
+  }
+  .start-copy {
+    margin-top: calc(1.5 * var(--m));
+  }
+  .too-few:disabled {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .start-hint {
+    margin-top: calc(1.5 * var(--m));
+  }
+  .start-err {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: calc(1.5 * var(--m));
+    font-weight: 700;
+    font-size: 0.9375rem;
+  }
+  .goto {
+    margin-top: calc(1.5 * var(--m));
+  }
+  .game-h {
+    font-size: 1.125rem;
+    margin-top: var(--m);
+  }
+  .on-flood-indet {
+    background: rgba(21, 19, 17, 0.25);
+  }
+  .on-flood-indet i {
+    background: var(--ink);
+  }
+  .savebar .err {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .savebar .btn:disabled {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+</style>

@@ -5,6 +5,7 @@
   import { confirmDialog } from '$lib/confirm.svelte';
   import type { Room, SongCandidate, SubmittedSong } from '$lib/types';
   import PlayerList from './PlayerList.svelte';
+  import Icon from './Icon.svelte';
 
   let { roomData }: { roomData: Room } = $props();
 
@@ -26,6 +27,8 @@
   // track id of whatever's currently audible.
   let audio: HTMLAudioElement | null = $state(null);
   let previewPlayingId = $state<string | null>(null);
+  // 0..1 progress of the audible preview, drawn as the row's progress bar.
+  let previewProgress = $state(0);
 
   function togglePreview(trackId: string, previewUrl: string | null) {
     if (!previewUrl || !audio) return;
@@ -35,6 +38,7 @@
     }
     audio.src = previewUrl;
     previewPlayingId = trackId;
+    previewProgress = 0;
     audio.play().catch(() => {
       previewPlayingId = null;
     });
@@ -42,6 +46,11 @@
 
   function onPreviewPause() {
     previewPlayingId = null;
+  }
+
+  function onPreviewTime() {
+    if (!audio || !audio.duration) return;
+    previewProgress = Math.min(1, audio.currentTime / audio.duration);
   }
 
   const isLeader = $derived(auth.user?.id === roomData.leader_id);
@@ -55,6 +64,14 @@
   const enoughActive = $derived(
     roomData.players.filter((p) => !p.spectating).length >= 2
   );
+  const activeCount = $derived(roomData.players.filter((p) => !p.spectating).length);
+  const readyCount = $derived(
+    roomData.players.filter((p) => !p.spectating && p.songs_submitted >= quota).length
+  );
+  const leaderName = $derived(
+    roomData.players.find((p) => p.user.id === roomData.leader_id)?.user.username ?? 'The leader'
+  );
+  const remaining = $derived(Math.max(0, quota - mySongs.length));
 
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -196,193 +213,262 @@
   }
 </script>
 
-<div class="grid gap-6 md:grid-cols-[2fr_1fr]">
-  <div class="min-w-0 space-y-4">
+<main class="wrap">
+  <div class="pick-grid">
     {#if isSpectator}
-      <div class="card text-center">
-        <h2 class="text-lg font-semibold">You joined mid-game</h2>
-        <p class="mt-2 text-sm text-text-secondary">
+      <section aria-labelledby="sp-h">
+        <div class="sect-h"><h2 id="sp-h">You joined mid-game</h2></div>
+        <p class="spec-copy">
           The current game is in song selection. You'll join in for the next
           game once this one wraps up.
         </p>
-      </div>
+      </section>
     {:else}
-    <div class="card">
-      <h2 class="mb-3 text-lg font-semibold">
-        Find songs ({mySongs.length} / {quota})
-      </h2>
-      <input
-        class="input"
-        placeholder="Search artist or title…"
-        bind:value={query}
-        oninput={onQueryInput}
-        onkeydown={onSearchKeyDown}
-        disabled={mySongs.length >= quota}
-      />
-      {#if searching}
-        <p class="mt-3 text-sm text-text-muted">searching…</p>
-      {/if}
-      {#if error}
-        <p class="mt-3 text-sm text-danger">{error}</p>
-      {/if}
-      {#if results.length > 0 && mySongs.length < quota}
-        <ul bind:this={resultListEl} class="mt-4 space-y-2">
-          {#each results as r, i (r.track_id)}
-            <li
-              class="flex items-center gap-3 rounded-md border bg-surface-raised p-3"
-              class:border-accent={highlightedIndex === i}
-              class:border-border={highlightedIndex !== i}
-            >
-              <div class="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded">
-                {#if r.album_image_url}
-                  <img src={r.album_image_url} alt="" class="h-full w-full" />
+      <section aria-labelledby="fs">
+        <div class="sect-h">
+          <h2 id="fs">Find songs</h2>
+          <span class="side num">{mySongs.length} / {quota} picked</span>
+        </div>
+        <div class="input-icon">
+          <Icon name="search" />
+          <label class="sr" for="ps">Search artist or title</label>
+          <input
+            id="ps"
+            class="input search"
+            placeholder={mySongs.length >= quota
+              ? 'All your picks are in'
+              : 'Search artist or title…'}
+            autocomplete="off"
+            bind:value={query}
+            oninput={onQueryInput}
+            onkeydown={onSearchKeyDown}
+            disabled={mySongs.length >= quota}
+          />
+        </div>
+        {#if searching}
+          <p class="hint" role="status">Searching…</p>
+        {/if}
+        {#if error}
+          <p class="field-err" role="alert"><Icon name="alert" size="sm" />{error}</p>
+        {/if}
+        {#if results.length > 0 && mySongs.length < quota}
+          <ul bind:this={resultListEl} class="sresults" data-phase="picking">
+            {#each results as r, i (r.track_id)}
+              {@const isPlaying = previewPlayingId === r.track_id}
+              {@const picked = mySongs.some((m) => m.track_id === r.track_id)}
+              <li class:playing={isPlaying} class:hl={highlightedIndex === i}>
+                <div class="cv">
+                  <span class="plate">
+                    {#if r.album_image_url}
+                      <img src={r.album_image_url} alt="" width="64" height="64" />
+                    {/if}
+                  </span>
+                  {#if r.preview_url}
+                    <button
+                      type="button"
+                      class="pv"
+                      aria-pressed={isPlaying}
+                      aria-label="{isPlaying ? 'Pause preview' : 'Play preview'} of {r.title}"
+                      onclick={() => togglePreview(r.track_id, r.preview_url)}
+                    >
+                      <Icon name={isPlaying ? 'pause' : 'play'} filled />
+                    </button>
+                  {/if}
+                </div>
+                <div class="txt">
+                  <div class="ttl">{r.title}</div>
+                  <div class="sub">
+                    {r.artist}{#if r.album}<span class="alb">{' · '}{r.album}</span>{/if}
+                  </div>
+                  {#if isPlaying}
+                    <div class="pvbar" aria-hidden="true">
+                      <i style="width:{(previewProgress * 100).toFixed(1)}%"></i>
+                    </div>
+                  {/if}
+                </div>
+                <div class="popc"><b>{r.popularity ?? '?'}</b><span>POP.</span></div>
+                {#if picked}
+                  <button type="button" class="btn btn-sm" disabled>
+                    <Icon name="check" size="sm" />Picked
+                  </button>
                 {:else}
-                  <div class="h-full w-full bg-surface"></div>
-                {/if}
-                {#if r.preview_url}
-                  {@const isPlaying = previewPlayingId === r.track_id}
                   <button
                     type="button"
-                    class="absolute inset-0 flex items-center justify-center bg-black/50 text-white transition-opacity hover:opacity-100 focus:opacity-100"
-                    class:opacity-0={!isPlaying}
-                    class:opacity-100={isPlaying}
-                    onclick={() => togglePreview(r.track_id, r.preview_url)}
-                    aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+                    class="btn btn-sm btn-phase"
+                    disabled={submitting !== null}
+                    onclick={() => submit(r)}
                   >
-                    {#if isPlaying}
-                      <svg viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5" aria-hidden="true">
-                        <rect x="6" y="5" width="4" height="14" rx="1" />
-                        <rect x="14" y="5" width="4" height="14" rx="1" />
-                      </svg>
+                    {#if submitting === r.track_id}
+                      Adding…
                     {:else}
-                      <svg viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5" aria-hidden="true">
-                        <polygon points="6 4 20 12 6 20 6 4" />
-                      </svg>
+                      <Icon name="plus" size="sm" />Pick
                     {/if}
                   </button>
                 {/if}
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="truncate font-medium">{r.title}</p>
-                <p class="truncate text-sm text-text-secondary">
-                  {r.artist}{#if r.album} · {r.album}{/if}
-                </p>
-              </div>
-              <span class="flex-shrink-0 text-xs text-text-muted">{r.popularity ?? '?'}</span>
-              <button
-                class="btn-secondary flex-shrink-0 text-sm"
-                disabled={submitting !== null ||
-                  mySongs.some((m) => m.track_id === r.track_id)}
-                onclick={() => submit(r)}
-              >
-                {submitting === r.track_id ? 'Adding…' : 'Pick'}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <p class="hint previews">
+          Previews are 30 s clips from Deezer.{#if roomData.settings.min_popularity > 0}
+            Popularity is Deezer's 0–100 score; this room needs {roomData.settings
+              .min_popularity} or more.{/if}
+        </p>
+      </section>
+    {/if}
 
-    <div class="card">
-      <h2 class="mb-3 text-lg font-semibold">Your picks</h2>
-      {#if mySongs.length === 0}
-        <p class="text-sm text-text-muted">No songs yet — search above.</p>
+    <aside class="pick-side" data-phase="picking">
+      {#if !isSpectator}
+        <section aria-labelledby="yp">
+          <div class="sect-h">
+            <h2 id="yp">Your picks</h2>
+            <span class="side num picks-count">{mySongs.length} / {quota}</span>
+          </div>
+          <ul class="mypicks">
+            {#each mySongs as s (s.id)}
+              {@const isPlaying = previewPlayingId === s.track_id}
+              <li>
+                <div class="cv">
+                  <span class="plate">
+                    {#if s.album_image_url}
+                      <img src={s.album_image_url} alt="" width="48" height="48" />
+                    {/if}
+                  </span>
+                  {#if s.preview_url}
+                    <button
+                      type="button"
+                      class="pv"
+                      aria-pressed={isPlaying}
+                      aria-label="{isPlaying ? 'Pause preview' : 'Play preview'} of {s.title}"
+                      onclick={() => togglePreview(s.track_id, s.preview_url)}
+                    >
+                      <Icon name={isPlaying ? 'pause' : 'play'} filled size="sm" />
+                    </button>
+                  {/if}
+                </div>
+                <div class="txt">
+                  <div class="ttl pick-ttl">{s.title}</div>
+                  <div class="sub">{s.artist}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-text" onclick={() => remove(s.id)}>
+                  Remove<span class="sr"> {s.title}</span>
+                </button>
+              </li>
+            {/each}
+            {#if remaining > 0}
+              <li class="slot">
+                {remaining === 1
+                  ? 'One more to go'
+                  : mySongs.length === 0
+                    ? `Pick ${quota} songs`
+                    : `${remaining} more to go`}
+              </li>
+            {/if}
+          </ul>
+        </section>
+      {/if}
+
+      <section aria-labelledby="pp">
+        <div class="sect-h">
+          <h2 id="pp">Players</h2>
+          <span class="side num">{readyCount} of {activeCount} ready</span>
+        </div>
+        <PlayerList
+          players={roomData.players}
+          leaderId={roomData.leader_id}
+          songsPerPlayer={quota}
+          showSubmissions
+          highlightUserId={auth.user?.id ?? null}
+          roomId={roomData.id}
+          showLeaderActions={isLeader}
+          onKick={kick}
+        />
+        {#if playerError}
+          <p class="field-err" role="alert"><Icon name="alert" size="sm" />{playerError}</p>
+        {/if}
+      </section>
+
+      {#if isLeader}
+        <div class="leadbar">
+          <button
+            type="button"
+            class="btn btn-lg btn-phase"
+            disabled={starting || backing || !allReady || !enoughActive}
+            onclick={startGame}
+            title={!enoughActive
+              ? "need at least 2 active players (spectators don't count)"
+              : !allReady
+                ? 'waiting for everyone to finish picking'
+                : ''}
+          >
+            {starting
+              ? 'Starting…'
+              : !enoughActive
+                ? 'Need at least 2 players'
+                : !allReady
+                  ? 'Waiting for picks'
+                  : 'Start the game'}
+          </button>
+          <button
+            type="button"
+            class="btn btn-line"
+            disabled={starting || backing}
+            onclick={backToLobby}
+          >
+            <Icon name="back" size="sm" />{backing ? 'Returning…' : 'Back to lobby'}
+          </button>
+        </div>
       {:else}
-        <ul class="space-y-2">
-          {#each mySongs as s (s.id)}
-            <li
-              class="flex items-center gap-3 rounded-md border border-border bg-surface-raised p-3"
-            >
-              <div class="relative h-10 w-10 flex-shrink-0 overflow-hidden rounded">
-                {#if s.album_image_url}
-                  <img src={s.album_image_url} alt="" class="h-full w-full" />
-                {:else}
-                  <div class="h-full w-full bg-surface"></div>
-                {/if}
-                {#if s.preview_url}
-                  {@const isPlaying = previewPlayingId === s.track_id}
-                  <button
-                    type="button"
-                    class="absolute inset-0 flex items-center justify-center bg-black/50 text-white transition-opacity hover:opacity-100 focus:opacity-100"
-                    class:opacity-0={!isPlaying}
-                    class:opacity-100={isPlaying}
-                    onclick={() => togglePreview(s.track_id, s.preview_url)}
-                    aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
-                  >
-                    {#if isPlaying}
-                      <svg viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
-                        <rect x="6" y="5" width="4" height="14" rx="1" />
-                        <rect x="14" y="5" width="4" height="14" rx="1" />
-                      </svg>
-                    {:else}
-                      <svg viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4" aria-hidden="true">
-                        <polygon points="6 4 20 12 6 20 6 4" />
-                      </svg>
-                    {/if}
-                  </button>
-                {/if}
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="truncate font-medium">{s.title}</p>
-                <p class="truncate text-sm text-text-secondary">{s.artist}</p>
-              </div>
-              <button
-                class="btn-ghost flex-shrink-0 text-sm text-danger"
-                onclick={() => remove(s.id)}>Remove</button
-              >
-            </li>
-          {/each}
-        </ul>
+        <p class="muted">{leaderName} starts the game once everyone has picked.</p>
       {/if}
-    </div>
-    <audio bind:this={audio} onpause={onPreviewPause} onended={onPreviewPause}></audio>
-    {/if}
+    </aside>
   </div>
+  <audio
+    bind:this={audio}
+    onpause={onPreviewPause}
+    onended={onPreviewPause}
+    ontimeupdate={onPreviewTime}
+  ></audio>
+</main>
 
-  <div class="min-w-0 space-y-4">
-    <div class="card">
-      <h2 class="mb-3 text-lg font-semibold">Players</h2>
-      <PlayerList
-        players={roomData.players}
-        leaderId={roomData.leader_id}
-        songsPerPlayer={quota}
-        showSubmissions
-        highlightUserId={auth.user?.id ?? null}
-        roomId={roomData.id}
-        showLeaderActions={isLeader}
-        onKick={kick}
-      />
-      {#if playerError}
-        <p class="mt-3 text-sm text-danger">{playerError}</p>
-      {/if}
-    </div>
-
-    {#if isLeader}
-      <button
-        class="btn-primary w-full"
-        disabled={starting || backing || !allReady || !enoughActive}
-        onclick={startGame}
-        title={!enoughActive
-          ? 'need at least 2 active players (spectators don\'t count)'
-          : !allReady
-            ? 'waiting for everyone to finish picking'
-            : ''}
-      >
-        {starting
-          ? 'Starting…'
-          : !enoughActive
-            ? 'Need at least 2 players'
-            : !allReady
-              ? 'Waiting for picks'
-              : 'Start the game'}
-      </button>
-      <button
-        class="btn-ghost w-full text-sm text-danger"
-        disabled={starting || backing}
-        onclick={backToLobby}
-      >
-        {backing ? 'Returning…' : 'Back to lobby'}
-      </button>
-    {/if}
-  </div>
-</div>
+<style>
+  .search {
+    height: 56px;
+    font-size: 1.125rem;
+  }
+  .txt {
+    min-width: 0;
+  }
+  .previews {
+    margin-top: 16px;
+  }
+  .spec-copy {
+    font-size: 1.125rem;
+    max-width: 40ch;
+  }
+  .pick-side {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .picks-count {
+    color: var(--cream);
+    font-weight: 700;
+    font-size: 1.25rem;
+  }
+  .pick-ttl {
+    font-size: 1rem;
+  }
+  /* Keyboard-highlighted result: every row carries the same padding, so
+     the highlight is only a fill and an inset outline and nothing shifts. */
+  .sresults li.hl:not(.playing) {
+    background: var(--ink-2);
+    box-shadow: inset 0 0 0 2px var(--rule-2);
+  }
+  .sresults li.hl.playing {
+    box-shadow: inset 0 0 0 2px var(--tangerine-t);
+  }
+  .pvbar i {
+    transition: width 250ms linear;
+  }
+</style>
